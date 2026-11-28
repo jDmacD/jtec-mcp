@@ -69,6 +69,16 @@ def test_summary_counts_rate_and_eta():
     ]
 
 
+def test_downloading_capped_oldest_first_and_counted_by_album():
+    many = [
+        job("downloading", artist="R", album=f"L{i % 2}", startedAt=NOW - i * 60_000)
+        for i in range(5)
+    ]
+    s = summarise_queue(many, NOW, top=2)
+    assert [d["minutes"] for d in s["downloading"]] == [4, 3]
+    assert s["downloading_by_album"] == [["R - L0", 3], ["R - L1", 2]]
+
+
 def test_empty_queue_has_no_eta():
     s = summarise_queue([], NOW)
     assert s["eta_hours"] is None and s["pending_oldest"] is None and s["per_hour"] == 0
