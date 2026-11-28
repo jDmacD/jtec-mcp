@@ -28,6 +28,9 @@ src/jtec_mcp/
   bazarr/           missing subtitles and unmanaged (profile-less) items
   filebrowser/      FileBrowser Quantum: files_* (sources, search, list, upload); also
                     chaptarr_import_file's drop folder (arr/chaptarr_import.py)
+  music_assistant/  JSON-RPC POST /api client; sync.py: pure task list -> per-provider sync status
+  bws/              Bitwarden Secrets Manager via the bws CLI, value-blind: values.py generates
+                    values and vets input files; no tool returns a secret value
   errors.py         ToolError + check(): service error messages reach the agent
 secretspec.toml     secrets the server reads (all optional)
 flake.nix           uv2nix package + dev shell; wraps the server in `secretspec run`
