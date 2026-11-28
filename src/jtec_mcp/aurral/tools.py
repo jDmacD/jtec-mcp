@@ -20,6 +20,7 @@ from jtec_mcp.aurral.jobs import (
     order_jobs,
     summarise_job,
 )
+from jtec_mcp.aurral.queue import summarise_queue
 from jtec_mcp.errors import ToolError
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -212,6 +213,28 @@ def register(server: MCPServer, client: AurralClient) -> None:
                 "jobs": [summarise_job(j) for j in found],
             }
         )
+
+    @server.tool(annotations=READ_ONLY, structured_output=False)
+    async def aurral_queue(hours: int = 6, top: int = 10) -> str:
+        """How Aurral's whole download queue is progressing, across every
+        album and playlist: job counts by status; what is downloading now
+        (oldest first, with minutes running); done/failed per UTC hour over
+        the last `hours`; the finishing rate (`per_hour`, done + failed +
+        blocked, cancelled excluded) and `eta_hours` for the pending jobs at
+        that rate; `last_hour` on its own, so a slowdown stands out; download
+        sources of the window's done jobs ("none" is usually a file already in
+        the library); and pending jobs by artist and by the playlist that
+        started them (an id; "library" for monitoring/requests).
+
+        `failed_albums` and `failed_errors` cover the window's failures. Many
+        failures from one album (often a budget compilation of covers nobody
+        shares on Soulseek) is a hard album, not a broken downloader; check
+        that other albums still finish before suspecting slskd. `top` limits
+        each ranked list. For one album's jobs, use aurral_album_jobs.
+        """
+        if hours < 1:
+            raise ToolError("hours must be at least 1")
+        return _compact(summarise_queue(await client.jobs(), int(time.time() * 1000), hours, top))
 
     @server.tool(annotations=CANCEL, structured_output=False)
     async def aurral_cancel_album_downloads(album: str, artist: str | None = None) -> str:
