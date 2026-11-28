@@ -79,8 +79,9 @@ def summarise_queue(jobs: list[dict], now_ms: int, hours: int = 6, top: int = 10
                 }.items()
                 if v is not None
             }
-            for j in downloading
+            for j in downloading[:top]
         ],
+        "downloading_by_album": _top(Counter(_album(j) for j in downloading), top),
         "pending_by_artist": _top(Counter(j.get("artistName") for j in pending), top),
         "pending_by_playlist": _top(
             Counter(j.get("startedByPlaylist") or j.get("playlistId") or "none" for j in pending),

@@ -218,7 +218,8 @@ def register(server: MCPServer, client: AurralClient) -> None:
     async def aurral_queue(hours: int = 6, top: int = 10) -> str:
         """How Aurral's whole download queue is progressing, across every
         album and playlist: job counts by status; what is downloading now
-        (oldest first, with minutes running); done/failed per UTC hour over
+        (the `top` oldest, with minutes running, so stuck ones show; all of
+        them counted per album in `downloading_by_album`); done/failed per UTC hour over
         the last `hours`; the finishing rate (`per_hour`, done + failed +
         blocked, cancelled excluded) and `eta_hours` for the pending jobs at
         that rate; `last_hour` on its own, so a slowdown stands out; download
