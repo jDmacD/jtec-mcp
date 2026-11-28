@@ -54,3 +54,19 @@ url = "https://bazarr.example.lan"
 # "key:secret", or the apikey.txt OPNsense offers); no key_field.
 # Give the key's user only the privileges the tools need (see README).
 url = "https://opnsense.example.lan"
+
+[services.music_assistant]
+# Music Assistant server (its own port, not Home Assistant's ingress). The
+# secret is a long-lived token: `auth/token/create` as an admin user.
+url = "http://music-assistant.example.lan:8095"
+
+[services.bws]
+# Bitwarden Secrets Manager, value-blind (bws_* tools). url is the Bitwarden
+# server (https://vault.bitwarden.eu for EU accounts). The secret is the
+# machine-account token; on a host that already exports BWS_ACCESS_TOKEN for
+# secretspec, point at it instead of storing it twice.
+url = "https://vault.bitwarden.com"
+secret_env = "BWS_ACCESS_TOKEN"
+project_id = "00000000-0000-4000-8000-000000000000"
+# Folders bws_create_secret_from_file may read from; omit to disable it.
+# input_dirs = ["/run/user/1000/jtec-mcp-bws"]

@@ -13,7 +13,7 @@ log = logging.getLogger("jtec_mcp")
 
 INSTRUCTIONS = """\
 Workflow-level tools for self-hosted homelab services. Tools are prefixed by
-service (slskd_, arr_, jellyfin_, opnsense_, ...); only services configured on this host
+service (slskd_, arr_, jellyfin_, opnsense_, bws_, ...); only services configured on this host
 are present.
 Results are summarised; ask for detail with the tools' optional arguments.
 """
@@ -24,9 +24,11 @@ def _services() -> dict:
     from jtec_mcp.arr.client import APPS, ArrClient
     from jtec_mcp.aurral.client import AurralClient
     from jtec_mcp.bazarr.client import BazarrClient
+    from jtec_mcp.bws.client import BwsClient
     from jtec_mcp.filebrowser.client import FilebrowserClient
     from jtec_mcp.jellyfin.client import JellyfinClient
     from jtec_mcp.metadata.client import MetadataClient
+    from jtec_mcp.music_assistant.client import MusicAssistantClient
     from jtec_mcp.opnsense.client import OpnsenseClient
     from jtec_mcp.qbittorrent.client import QbittorrentClient
     from jtec_mcp.slskd.client import SlskdClient
@@ -40,6 +42,8 @@ def _services() -> dict:
         "qbittorrent": (QbittorrentClient, True),
         "opnsense": (OpnsenseClient, True),
         "filebrowser": (FilebrowserClient, True),
+        "music_assistant": (MusicAssistantClient, True),
+        "bws": (BwsClient, True),
         **{app: (ArrClient, True) for app in APPS},
     }
 
@@ -54,9 +58,11 @@ def _register(server: MCPServer, clients: dict) -> None:
     from jtec_mcp.arr.tools import register as register_arr
     from jtec_mcp.aurral.tools import register as register_aurral
     from jtec_mcp.bazarr.tools import register as register_bazarr
+    from jtec_mcp.bws.tools import register as register_bws
     from jtec_mcp.filebrowser.tools import register as register_filebrowser
     from jtec_mcp.jellyfin.tools import register as register_jellyfin
     from jtec_mcp.metadata.tools import register as register_metadata
+    from jtec_mcp.music_assistant.tools import register as register_music_assistant
     from jtec_mcp.opnsense.tools import register as register_opnsense
     from jtec_mcp.qbittorrent.tools import register as register_qbittorrent
     from jtec_mcp.slskd.tools import register as register_slskd
@@ -70,6 +76,8 @@ def _register(server: MCPServer, clients: dict) -> None:
         "qbittorrent": register_qbittorrent,
         "opnsense": register_opnsense,
         "filebrowser": register_filebrowser,
+        "music_assistant": register_music_assistant,
+        "bws": register_bws,
     }
     for name, register in single.items():
         if name in clients:
