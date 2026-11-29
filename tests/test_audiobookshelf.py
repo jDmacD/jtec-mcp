@@ -57,6 +57,7 @@ def test_author_folder_reuses_differently_spelt_existing():
 
 def test_safe_name_and_primary_author():
     assert naming.safe_name("Dune: Part One/Two.") == "Dune - Part One-Two"
+    assert naming.safe_name("And Another Thing ...") == "And Another Thing"
     assert naming.primary_author("Terry Pratchett, Neil Gaiman") == "Terry Pratchett"
 
 

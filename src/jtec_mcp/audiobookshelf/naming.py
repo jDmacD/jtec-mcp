@@ -41,7 +41,8 @@ def safe_name(name: str) -> str:
     that are awkward on Windows/SMB shares, no trailing dots or spaces."""
     name = name.replace("/", "-").replace("\\", "-").replace(":", " -")
     name = re.sub(r'[<>"|?*\x00-\x1f]', "", name)
-    name = re.sub(r"\s+", " ", name).strip().rstrip(".")
+    # Trailing dots and spaces: "And Another Thing ..." -> "And Another Thing".
+    name = re.sub(r"[\s.]+$", "", re.sub(r"\s+", " ", name).strip())
     return name or "Unknown"
 
 
