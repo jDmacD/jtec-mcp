@@ -57,6 +57,7 @@ def test_author_folder_reuses_differently_spelt_existing():
 
 def test_safe_name_and_primary_author():
     assert naming.safe_name("Dune: Part One/Two.") == "Dune - Part One-Two"
+    assert naming.safe_name("And Another Thing ...") == "And Another Thing"
     assert naming.primary_author("Terry Pratchett, Neil Gaiman") == "Terry Pratchett"
 
 
@@ -404,3 +405,31 @@ async def test_include_matching_no_audio_is_refused():
                 "include": "harmless",
             },
         )
+
+
+@pytest.mark.anyio
+async def test_a_refused_cleanup_is_reported_not_raised():
+    fake = Fake()
+    orig = fake.__call__
+
+    def refuse_delete(request):
+        if request.url.host == "slskd.test" and request.method == "DELETE":
+            return httpx.Response(403)
+        return orig(request)
+
+    t = httpx.MockTransport(refuse_delete)
+    abs_ = AudiobookshelfClient(ServiceConfig("audiobookshelf", "https://abs.test", "A"), "k", t)
+    fb = FilebrowserClient(ServiceConfig("filebrowser", "https://files.test", "F"), "tok", t)
+    sl = SlskdClient(ServiceConfig("slskd", "https://slskd.test", "S"), "k", t)
+    server = MCPServer("t")
+    tools.register(server, abs_, fb, sl)
+    out = await call(
+        server,
+        "audiobookshelf_import",
+        slskd_folder="Tiamat",
+        asin="1980006520",
+        title="Tiamat's Wrath",
+        dry_run=False,
+    )
+    assert out["imported"]["title"] == "Tiamat's Wrath"
+    assert out["source_deleted"].startswith("not deleted") and "403" in out["source_deleted"]
