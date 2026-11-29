@@ -13,6 +13,10 @@ Pitfalls (v2.1.0):
 - `size` is the disk usage (4 KiB blocks) unless the source sets
   `useLogicalSize`; compare files by `checksum=sha256` (returned as
   `checksums.sha256`), never by size.
+- `PATCH /api/resources` copies or moves between sources
+  (`{action, items: [{fromSource, fromPath, toSource, toPath}]}`); 207 means
+  some items failed. Create the destination folder first
+  (`POST /api/resources?isDir=true`).
 - `/api/tools/search` needs `sources` (comma-separated); there's no
   "all sources" default. Result paths have no leading slash, and folders end
   in "/".
@@ -141,3 +145,29 @@ class FilebrowserClient:
             f"{norm(path)} already exists with different contents; "
             "rename the file or remove the old one"
         )
+
+    async def mkdir(self, path: str, source: str | None = None) -> None:
+        """Create a folder (and its parents); an existing one is fine."""
+        params = {"source": source or self.source, "path": norm(path) + "/", "isDir": "true"}
+        r = await self._http.post("/resources", params=params)
+        if r.status_code != 409:
+            check(r, "FileBrowser")
+
+    async def copy(self, items: list[tuple[str, str, str, str]]) -> list[dict]:
+        """Copy (from_source, from_path, to_source, to_path) items; never
+        overwrites. Returns FileBrowser's per-item results."""
+        body = {
+            "action": "copy",
+            "overwrite": False,
+            "items": [
+                {"fromSource": fs, "fromPath": norm(fp), "toSource": ts, "toPath": norm(tp)}
+                for fs, fp, ts, tp in items
+            ],
+        }
+        r = await self._http.patch("/resources", json=body, timeout=httpx.Timeout(30, read=1800))
+        check(r, "FileBrowser")
+        try:
+            data = r.json()
+        except ValueError:
+            return []
+        return data if isinstance(data, list) else data.get("items", []) or []
