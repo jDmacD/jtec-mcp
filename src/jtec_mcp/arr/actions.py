@@ -1,5 +1,6 @@
 """Servarr write tools: remove a queue item, search for an item, change
-monitoring. Each changes the app, so each has a dry run or a narrow scope."""
+monitoring, import blocked downloads. Each changes the app, so each has a
+dry run or a narrow scope."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import time
 from mcp.server.mcpserver import MCPServer
 from mcp_types import ToolAnnotations
 
+from jtec_mcp.arr import blocked_import
 from jtec_mcp.arr.client import ArrClient
 from jtec_mcp.errors import ToolError
 
@@ -19,6 +21,9 @@ SEARCH = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True
 )
 MONITOR = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False
+)
+IMPORT = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False
 )
 EPISODE = re.compile(r"^s(\d+)(?:e(\d+))?$", re.IGNORECASE)
@@ -120,6 +125,73 @@ def register(server: MCPServer, clients: dict[str, ArrClient], entry) -> None:
         else:
             cmd = await c.command(name, **{field: [item_id] if as_list else item_id})
         return _compact(await _wait_command(c, cmd, wait_s))
+
+    movie_apps = {n: c for n, c in queue_apps.items() if c.app.library == "movie"}
+
+    async def arr_import_blocked(
+        app: str, queue_id: int | None = None, dry_run: bool = True, wait_s: int = 120
+    ) -> str:
+        """Import downloads that Radarr or Whisparr grabbed but won't import
+        by itself, against the movie or scene each was grabbed for.
+
+        Covers queue items in `importBlocked`, e.g. "Found matching movie via
+        grab history, but release was matched to movie by ID. Manual Import
+        required." or "Unable to parse download" (common for public-tracker
+        names). The grab history names the movie; this is the manual import
+        a person would do from Activity → Queue. Without `queue_id` it takes
+        every blocked item. Dry run by default: lists each item with the file
+        and movie it would import, or why it's skipped.
+
+        Skipped, for a person to look at: grab history naming no movie or
+        several, more or fewer than one video file of 100 MB or more, or any
+        import rejection other than "Unknown Movie" (the preview reports that
+        even when the movie is known). The import uses the app's "auto" mode,
+        which copies rather than moves when the download and the library are
+        on different filesystems, so the torrent keeps seeding. Waits up to
+        `wait_s` per import.
+        """
+        c = get(app, movie_apps)
+        blocked = [r for r in await c.queue() if blocked_import.is_blocked(r)]
+        if queue_id is not None:
+            blocked = [r for r in blocked if r.get("id") == queue_id]
+            if not blocked:
+                raise ToolError(f"{c.label} has no blocked queue item {queue_id}; see arr_queue")
+        library = {m["id"]: m for m in await c.library()}
+        results = []
+        for rec in blocked:
+            dl = rec.get("downloadId")
+            history = await c.download_history(dl) if dl else []
+            movies = blocked_import.grabbed_movie_ids(history)
+            preview = (
+                await c.manual_import_download(dl, next(iter(movies))) if len(movies) == 1 else None
+            )
+            p = blocked_import.plan(history, preview)
+            row = {"queue_id": rec.get("id"), "release": rec.get("title")}
+            if p["action"] == "skip":
+                results.append({**row, "skipped": p["reason"]})
+                continue
+            f, movie = p["file"], library.get(p["movie_id"], {})
+            row |= {
+                "movie": movie.get(c.app.title_field) or p["movie_id"],
+                "movie_id": p["movie_id"],
+                "file": f.get("path"),
+                "quality": ((f.get("quality") or {}).get("quality") or {}).get("name"),
+                "size_gb": round((f.get("size") or 0) / 1e9, 2),
+            }
+            if dry_run:
+                results.append({**row, "would_import": True})
+                continue
+            cmd = await c.command(
+                "ManualImport",
+                importMode="auto",
+                files=[blocked_import.import_file(f, p["movie_id"], dl)],
+            )
+            done = await _wait_command(c, cmd, wait_s)
+            results.append({**row, "status": done["status"], "message": done["message"]})
+        return _compact({"dry_run": dry_run, "blocked": len(blocked), "items": results})
+
+    if movie_apps:
+        server.tool(annotations=IMPORT, structured_output=False)(arr_import_blocked)
 
     editable = {n: c for n, c in queue_apps.items() if c.app.editor}
 
