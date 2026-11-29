@@ -3,6 +3,7 @@ which downloaded files to bring along, and the checks made after a match."""
 
 from __future__ import annotations
 
+import fnmatch
 import re
 from pathlib import PurePosixPath
 
@@ -64,13 +65,29 @@ def primary_author(author: str) -> str:
     return author.split(",")[0].strip() or author
 
 
-def pick_files(files: list[dict]) -> tuple[list[dict], list[str]]:
-    """Files to copy (audio and cover images) and the names left behind."""
-    keep, skipped = [], []
+def included(name: str, include: str | None) -> bool:
+    """Whether a file's path (relative to the download folder) is wanted:
+    a glob when `include` has * ? or [, otherwise a substring; both ignore
+    case. No `include` wants everything."""
+    if not include:
+        return True
+    name, pattern = name.casefold(), include.casefold()
+    if any(c in pattern for c in "*?["):
+        return fnmatch.fnmatchcase(name, pattern)
+    return pattern in name
+
+
+def pick_files(files: list[dict], include: str | None = None) -> tuple[list[dict], list[str], int]:
+    """Files to copy (audio and cover images matching `include`), the names
+    of other files left behind, and how many files `include` left out."""
+    keep, skipped, excluded = [], [], 0
     for f in files:
+        if not included(f["name"], include):
+            excluded += 1
+            continue
         ext = PurePosixPath(f["name"]).suffix.lower()
         (keep if ext in AUDIO | IMAGES else skipped).append(f)
-    return keep, [f["name"] for f in skipped]
+    return keep, [f["name"] for f in skipped], excluded
 
 
 def has_audio(files: list[dict]) -> bool:

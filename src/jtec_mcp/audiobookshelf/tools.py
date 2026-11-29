@@ -210,8 +210,9 @@ def register(
         asin: str,
         title: str,
         author: str = "",
+        include: str = "",
         keep_subtitle: bool = False,
-        delete_source: bool = True,
+        delete_source: bool | None = None,
         dry_run: bool = True,
     ) -> str:
         """Put a finished slskd audiobook download into the Audiobookshelf
@@ -230,7 +231,15 @@ def register(
         subtitle that only names the series position unless `keep_subtitle`;
         compare the runtime with Audible's (warns past 3%); then, if
         `delete_source` and there was no warning, delete the slskd folder.
-        Dry run (default) shows the destination and the files."""
+        Dry run (default) shows the destination and the files.
+
+        One folder holding several books (a whole series): import each book
+        with `include`, a case-insensitive substring or glob (`*`, `?`, `[`)
+        matched against each file's path inside the folder, e.g.
+        "Mostly Harmless" or "*Book 05*". Check the dry run's file count and
+        runtime. With `include`, `delete_source` defaults to false so the
+        other books stay; pass `delete_source=true` on the last one to remove
+        the whole folder. Without `include` it defaults to true."""
         cands = [
             c
             for c in await abs_.search_audible(title, author)
@@ -244,9 +253,12 @@ def register(
 
         src = f"{slskd_dir.rstrip('/')}/{slskd_folder.strip('/')}"
         files = await list_files(slskd_source, src)
-        keep, skipped = naming.pick_files(files)
+        keep, skipped, excluded = naming.pick_files(files, include or None)
         if not naming.has_audio(keep):
-            raise ToolError(f"no audio files in {slskd_source}:{src}")
+            what = f" matching {include!r}" if include else ""
+            raise ToolError(f"no audio files{what} in {slskd_source}:{src}")
+        if delete_source is None:
+            delete_source = not include
 
         top = await fb.resource(books_source, books_dir)
         if top is None:
@@ -270,6 +282,9 @@ def register(
             "files": len(keep),
             "mb": round(sum(f.get("size") or 0 for f in keep) / 1e6),
             "skipped": skipped or None,
+            "excluded_by_include": excluded or None,
+            "audible_hours": round(cand["duration"] / 60, 1) if cand.get("duration") else None,
+            "delete_source": delete_source,
         }
         if dry_run:
             return _compact({"dry_run": True, **plan})
