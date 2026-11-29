@@ -83,13 +83,45 @@ def test_series_position_subtitle(subtitle, series, expected):
 
 
 def test_pick_files_and_duration_warning():
-    keep, skipped = naming.pick_files(
+    keep, skipped, excluded = naming.pick_files(
         [{"name": "01.mp3"}, {"name": "cover.jpg"}, {"name": "book.epub"}, {"name": "x.cue"}]
     )
     assert [f["name"] for f in keep] == ["01.mp3", "cover.jpg"]
-    assert skipped == ["book.epub", "x.cue"]
+    assert skipped == ["book.epub", "x.cue"] and excluded == 0
     assert naming.duration_warning(1148 * 60 * 1.01, 1148) is None
     assert "off" in naming.duration_warning(1148 * 60 * 0.6, 1148)
+
+
+@pytest.mark.parametrize(
+    ("include", "expected"),
+    [
+        ("mostly harmless", ["05 Mostly Harmless - 01.mp3", "05 Mostly Harmless - 02.mp3"]),
+        ("05 *", ["05 Mostly Harmless - 01.mp3", "05 Mostly Harmless - 02.mp3"]),
+        ("*restaurant*01.mp3", ["02 The Restaurant - 01.mp3"]),
+        (
+            "",
+            [
+                "02 The Restaurant - 01.mp3",
+                "05 Mostly Harmless - 01.mp3",
+                "05 Mostly Harmless - 02.mp3",
+                "cover.jpg",
+            ],
+        ),
+    ],
+)
+def test_include_filters_one_book_out_of_a_series_folder(include, expected):
+    files = [
+        {"name": n}
+        for n in [
+            "02 The Restaurant - 01.mp3",
+            "05 Mostly Harmless - 01.mp3",
+            "05 Mostly Harmless - 02.mp3",
+            "cover.jpg",
+        ]
+    ]
+    keep, _, excluded = naming.pick_files(files, include or None)
+    assert [f["name"] for f in keep] == expected
+    assert excluded == len(files) - len(expected)
 
 
 # --- the services
@@ -326,3 +358,49 @@ async def test_import_needs_filebrowser_and_slskd(monkeypatch):
         "slskd": ServiceConfig("slskd", "https://slskd.test", "S"),
     }
     assert "audiobookshelf_import" in {t.name for t in await srv.build(services).list_tools()}
+
+
+@pytest.mark.anyio
+async def test_include_imports_part_of_a_folder_and_keeps_the_source():
+    fake = Fake()
+    out = await call(
+        build(fake),
+        "audiobookshelf_import",
+        slskd_folder="Tiamat",
+        asin="1980006520",
+        title="Tiamat's Wrath",
+        include="0*.mp3",
+        dry_run=False,
+    )
+    assert sorted(p.rsplit("/", 1)[1] for p in fake.library) == ["01.mp3", "02.mp3"]
+    assert out["source_deleted"] is False and fake.deleted == []
+
+
+@pytest.mark.anyio
+async def test_include_with_explicit_delete_removes_the_folder():
+    fake = Fake()
+    out = await call(
+        build(fake),
+        "audiobookshelf_import",
+        slskd_folder="Tiamat",
+        asin="1980006520",
+        title="Tiamat's Wrath",
+        include="0",
+        delete_source=True,
+        dry_run=False,
+    )
+    assert out["source_deleted"] is True and fake.deleted == ["Tiamat"]
+
+
+@pytest.mark.anyio
+async def test_include_matching_no_audio_is_refused():
+    with pytest.raises(ToolError, match="matching 'harmless'"):
+        await build(Fake()).call_tool(
+            "audiobookshelf_import",
+            {
+                "slskd_folder": "Tiamat",
+                "asin": "1980006520",
+                "title": "Tiamat's Wrath",
+                "include": "harmless",
+            },
+        )
