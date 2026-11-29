@@ -30,6 +30,7 @@ call, not a dozen requests and a page of JSON.
 | | `arr_queue` | What's downloading, with each download's state in qBittorrent alongside; stalled torrents get a swarm check (e.g. everyone stuck at 64% behind a seed that never sends). |
 | | `arr_item` | Find a series, film, artist or author, with its files and recent history: grabs, imports, failures and why. |
 | | `arr_queue_remove` | Remove a stuck or fake download, optionally blocklisting it and searching for a replacement; dry run by default. |
+| | `arr_import_blocked` | Radarr and Whisparr: import downloads stuck at "Manual Import required" or "Unable to parse download" against the film or scene their grab history names; skips anything ambiguous; dry run by default. |
 | | `arr_search` | Search for a series (or one season or episode), film, artist or author. |
 | | `arr_set_monitored` | Monitor or unmonitor items in bulk (Lidarr: their albums too); dry run by default. |
 | | `chaptarr_set_book_monitored` | Chaptarr only: monitor or unmonitor single books (ebook or audiobook) by author and title, e.g. once a book reached the library another way; dry run by default. |

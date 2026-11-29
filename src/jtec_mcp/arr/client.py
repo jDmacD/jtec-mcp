@@ -166,6 +166,21 @@ class ArrClient:
         with its matched item, quality and rejections. Changes nothing."""
         return await self.get("/manualimport", folder=folder, filterExistingFiles="false")
 
+    async def download_history(self, download_id: str) -> list[dict]:
+        """History events (grabbed, imported, failed) for one download."""
+        data = await self.get("/history", downloadId=download_id, pageSize=50)
+        return data.get("records", []) if isinstance(data, dict) else data or []
+
+    async def manual_import_download(self, download_id: str, movie_id: int) -> list[dict]:
+        """What a manual import of a download into `movie_id` would take:
+        one candidate per file, with quality and rejections. Changes nothing."""
+        return await self.get(
+            "/manualimport",
+            downloadId=download_id,
+            movieId=movie_id,
+            filterExistingFiles="false",
+        )
+
     async def episodes(self, series_id: int) -> list[dict]:
         return await self.get("/episode", seriesId=series_id)
 

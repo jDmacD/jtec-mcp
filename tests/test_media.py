@@ -402,6 +402,7 @@ async def test_registration_follows_configured_services(monkeypatch):
         "arr_queue",
         "arr_item",
         "arr_queue_remove",
+        "arr_import_blocked",
         "arr_search",
         "arr_set_monitored",
     }
