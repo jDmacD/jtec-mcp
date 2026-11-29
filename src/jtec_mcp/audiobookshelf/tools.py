@@ -321,10 +321,15 @@ def register(
         warning = naming.duration_warning(
             (item.get("media") or {}).get("duration"), cand.get("duration")
         )
-        deleted = False
+        deleted: bool | str = False
         if delete_source and not warning:
-            await slskd.delete_download_directory(slskd_folder.strip("/"))
-            deleted = True
+            # The import is done; a failed cleanup is reported, not raised.
+            # slskd answers 403 unless `remote_file_management` is enabled.
+            try:
+                await slskd.delete_download_directory(slskd_folder.strip("/"))
+                deleted = True
+            except ToolError as e:
+                deleted = f"not deleted: {e}"
         return _compact(
             {
                 "imported": _summary(item),

@@ -94,7 +94,8 @@ class SlskdClient:
         return await self._get(f"/conversations/{quote(username, safe='')}", includeMessages="true")
 
     async def delete_download_directory(self, name: str) -> None:
-        """Delete a folder under slskd's downloads directory (from disk)."""
+        """Delete a folder under slskd's downloads directory (from disk).
+        slskd refuses (403) unless `remote_file_management: true`."""
         encoded = base64.b64encode(name.encode()).decode()
         r = await self._http.delete(f"/files/downloads/directories/{quote(encoded, safe='')}")
         check(r, "slskd")
