@@ -22,6 +22,7 @@ Results are summarised; ask for detail with the tools' optional arguments.
 def _services() -> dict:
     """Service name -> (client class, needs an API key)."""
     from jtec_mcp.arr.client import APPS, ArrClient
+    from jtec_mcp.audiobookshelf.client import AudiobookshelfClient
     from jtec_mcp.aurral.client import AurralClient
     from jtec_mcp.bazarr.client import BazarrClient
     from jtec_mcp.bws.client import BwsClient
@@ -42,6 +43,7 @@ def _services() -> dict:
         "qbittorrent": (QbittorrentClient, True),
         "opnsense": (OpnsenseClient, True),
         "filebrowser": (FilebrowserClient, True),
+        "audiobookshelf": (AudiobookshelfClient, True),
         "music_assistant": (MusicAssistantClient, True),
         "bws": (BwsClient, True),
         **{app: (ArrClient, True) for app in APPS},
@@ -51,11 +53,13 @@ def _services() -> dict:
 def _register(server: MCPServer, clients: dict) -> None:
     """Add each service's tools. Most take their own client; the Servarr tools
     take every configured app at once, plus qBittorrent to join queues with.
-    FileBrowser has its own files_* tools and is also Chaptarr's drop folder."""
+    FileBrowser has its own files_* tools and is also Chaptarr's drop folder;
+    Audiobookshelf imports from slskd through it."""
     from jtec_mcp.arr.chaptarr_books import register as register_chaptarr_books
     from jtec_mcp.arr.chaptarr_import import register as register_chaptarr_import
     from jtec_mcp.arr.client import APPS
     from jtec_mcp.arr.tools import register as register_arr
+    from jtec_mcp.audiobookshelf.tools import register as register_audiobookshelf
     from jtec_mcp.aurral.tools import register as register_aurral
     from jtec_mcp.bazarr.tools import register as register_bazarr
     from jtec_mcp.bws.tools import register as register_bws
@@ -88,6 +92,10 @@ def _register(server: MCPServer, clients: dict) -> None:
         register_chaptarr_books(server, clients["chaptarr"])
     if "chaptarr" in clients and "filebrowser" in clients:
         register_chaptarr_import(server, clients["chaptarr"], clients["filebrowser"])
+    if "audiobookshelf" in clients:
+        register_audiobookshelf(
+            server, clients["audiobookshelf"], clients.get("filebrowser"), clients.get("slskd")
+        )
 
 
 def build(services: dict[str, config.ServiceConfig] | None = None) -> MCPServer:

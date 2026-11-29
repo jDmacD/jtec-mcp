@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import time
 import uuid
 from urllib.parse import quote
@@ -91,3 +92,9 @@ class SlskdClient:
 
     async def conversation(self, username: str) -> dict:
         return await self._get(f"/conversations/{quote(username, safe='')}", includeMessages="true")
+
+    async def delete_download_directory(self, name: str) -> None:
+        """Delete a folder under slskd's downloads directory (from disk)."""
+        encoded = base64.b64encode(name.encode()).decode()
+        r = await self._http.delete(f"/files/downloads/directories/{quote(encoded, safe='')}")
+        check(r, "slskd")
