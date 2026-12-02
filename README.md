@@ -42,9 +42,11 @@ call, not a dozen requests and a page of JSON.
 | [Bitwarden Secrets Manager](https://bitwarden.com/products/secrets-manager/) (via `bws`) | `bws_secrets` | The project's secrets by key, id and note; never their values. |
 | | `bws_create_generated_secret`, `bws_create_secret_from_file` | Create a secret from a value generated in the server, or from a local file in an allowed folder, and get its id; the value never passes through the agent. |
 | [Audiobookshelf](https://www.audiobookshelf.org) | `audiobookshelf_audible_search`, `audiobookshelf_match` | Name audiobooks the way Audible does: find a book's ASIN (runtime, narrator, series, language), and re-match a book already in the library to it; a subtitle that only names the series position is blanked. Each takes an Audible marketplace (`region`), as some books are in one store only. |
+| | `audiobookshelf_rescan` | Rescan one book after its files changed (e.g. a missing chapter added), with runtime and file count before and after. |
 | Audiobookshelf + FileBrowser + slskd | `audiobookshelf_import` | Move a finished slskd download into the library as `<Author>/<Title>/` (Audible's names), scan, match to the ASIN, check the runtime against Audible's, and delete the download; dry run by default. |
 | [FileBrowser Quantum](https://github.com/gtsteffaniak/filebrowser) | `files_sources`, `files_search`, `files_list` | Browse a file store: its sources (with index status and which accept uploads), name search across all of them (globs, recent files), and folder listings or one file's details and SHA-256. |
 | | `files_upload` | Put a local file into a writable source; never overwrites, and skips a file that's already there. |
+| | `files_copy` | Copy a file or folder between sources (e.g. one file out of a torrent into a library); never overwrites, checks the size. |
 | [qBittorrent](https://www.qbittorrent.org) | `qbittorrent_torrent` | Any torrent's state, peers, availability and trackers, with a plain-language diagnosis of why it's stuck. |
 | [Jellyfin](https://jellyfin.org) | `jellyfin_sessions` | What's playing, on which device, and whether it's direct playing or transcoding, and why. |
 | | `jellyfin_playback_check` | Will this film or episode (or a whole season) direct play on the TV? Bitrate, codecs, HDR, audio passthrough and subtitles, with tips such as a better audio track. |
