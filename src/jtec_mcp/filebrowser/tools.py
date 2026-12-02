@@ -1,5 +1,5 @@
-"""files_* tools: browse, search and drop files into FileBrowser Quantum's
-sources. What the agent may see and write is whatever the API token's user
+"""files_* tools: browse, search, copy between and drop files into
+FileBrowser Quantum's sources. What the agent may see and write is whatever the API token's user
 may; files_sources says which sources accept uploads."""
 
 from __future__ import annotations
@@ -161,4 +161,60 @@ def register(server: MCPServer, fb: FilebrowserClient) -> None:
         result = await fb.put(local, dest, source)
         return _compact(
             {"source": source, "path": dest, "bytes": local.stat().st_size, "upload": result}
+        )
+
+    @server.tool(annotations=WRITE, structured_output=False)
+    async def files_copy(
+        from_source: str, from_path: str, to_source: str, to_folder: str, name: str = ""
+    ) -> str:
+        """Copy a file or folder from one FileBrowser source to another (or
+        within one), e.g. a single file out of a finished torrent
+        (`qbittorrent`) into a library (`books`).
+
+        Puts it at `to_folder`/`name` in `to_source` (`name` defaults to its
+        own name); missing folders are created. Never overwrites: a file of
+        the same size already there is left alone (reported as
+        `already_there`), anything else there is an error. A copied file's
+        size is checked afterwards. The source may be read-only; the
+        destination must be writable (files_sources). Libraries don't always
+        notice files added this way: rescan the item afterwards (e.g.
+        audiobookshelf_rescan).
+        """
+        src = norm(from_path)
+        info = await fb.resource(from_source, src)
+        if info is None:
+            raise ToolError(f"{from_source}:{src} doesn't exist")
+        is_dir = info.get("type") == "directory"
+        dest = str(PurePosixPath(norm(to_folder)) / (name or PurePosixPath(src).name))
+        there = await fb.resource(to_source, dest)
+        if there is not None:
+            same = (
+                not is_dir
+                and there.get("type") != "directory"
+                and there.get("size") == info.get("size")
+            )
+            if same:
+                return _compact(
+                    {"to": f"{to_source}:{dest}", "bytes": info.get("size"), "already_there": True}
+                )
+            raise ToolError(f"{to_source}:{dest} already exists and differs; not overwriting")
+        await fb.mkdir(norm(to_folder), to_source)
+        results = await fb.copy([(from_source, src, to_source, dest)])
+        failed = [r for r in results if r.get("message") or r.get("error")]
+        if failed:
+            raise ToolError(f"copy failed: {_compact(failed)}")
+        copied = await fb.resource(to_source, dest)
+        if copied is None:
+            raise ToolError(f"FileBrowser reported success but {to_source}:{dest} is missing")
+        if not is_dir and copied.get("size") != info.get("size"):
+            raise ToolError(
+                f"{to_source}:{dest} is {copied.get('size')} bytes, expected {info.get('size')}"
+            )
+        return _compact(
+            {
+                "from": f"{from_source}:{src}",
+                "to": f"{to_source}:{dest}",
+                "type": "dir" if is_dir else info.get("type"),
+                "bytes": copied.get("size"),
+            }
         )

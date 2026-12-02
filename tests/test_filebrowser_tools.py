@@ -190,5 +190,107 @@ async def test_registered_with_filebrowser(monkeypatch):
     monkeypatch.setenv("F", "tok")
     fb = ServiceConfig("filebrowser", "https://files.test", "F")
     names = {t.name for t in await srv.build({"filebrowser": fb}).list_tools()}
-    assert {"files_sources", "files_search", "files_list", "files_upload"} <= names
+    assert {"files_sources", "files_search", "files_list", "files_upload", "files_copy"} <= names
     assert "chaptarr_import_file" not in names
+
+
+class CopyFake:
+    """FileBrowser with a torrent file and a library folder, for files_copy."""
+
+    def __init__(self, dest_size=None, copied_size=2430):
+        self.files = {("qbittorrent", "/Tract/Light/00.mp3"): 2430}
+        if dest_size is not None:
+            self.files[("books", "/audiobooks/Light/00.mp3")] = dest_size
+        self.copied_size = copied_size
+        self.patches: list[dict] = []
+        self.mkdirs: list[tuple[str, str]] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path, p, m = request.url.path, request.url.params, request.method
+        if path != "/api/resources":
+            return httpx.Response(404)
+        if m == "GET":
+            key = (p["source"], p["path"].rstrip("/"))
+            if key in self.files:
+                return httpx.Response(
+                    200,
+                    json={
+                        "name": key[1].rsplit("/", 1)[1],
+                        "type": "audio/mpeg",
+                        "size": self.files[key],
+                    },
+                )
+            return httpx.Response(404)
+        if m == "POST":
+            self.mkdirs.append((p["source"], p["path"]))
+            return httpx.Response(200)
+        if m == "PATCH":
+            body = json.loads(request.content)
+            self.patches.append(body)
+            for it in body["items"]:
+                self.files[(it["toSource"], it["toPath"])] = self.copied_size
+            return httpx.Response(200, json=[])
+        return httpx.Response(404)
+
+
+@pytest.mark.anyio
+async def test_copy_one_file_across_sources():
+    fake = CopyFake()
+    out = await call(
+        build(fake),
+        "files_copy",
+        from_source="qbittorrent",
+        from_path="Tract/Light/00.mp3",
+        to_source="books",
+        to_folder="/audiobooks/Light",
+    )
+    assert out["to"] == "books:/audiobooks/Light/00.mp3" and out["bytes"] == 2430
+    (patch,) = fake.patches
+    assert patch["overwrite"] is False and patch["items"] == [
+        {
+            "fromSource": "qbittorrent",
+            "fromPath": "/Tract/Light/00.mp3",
+            "toSource": "books",
+            "toPath": "/audiobooks/Light/00.mp3",
+        }
+    ]
+    assert fake.mkdirs == [("books", "/audiobooks/Light/")]
+
+
+@pytest.mark.anyio
+async def test_copy_leaves_a_same_size_file_and_refuses_a_different_one():
+    out = await call(
+        build(CopyFake(dest_size=2430)),
+        "files_copy",
+        from_source="qbittorrent",
+        from_path="/Tract/Light/00.mp3",
+        to_source="books",
+        to_folder="/audiobooks/Light",
+    )
+    assert out["already_there"] is True
+    fake = CopyFake(dest_size=99)
+    with pytest.raises(ToolError, match="differs"):
+        await build(fake).call_tool(
+            "files_copy",
+            {
+                "from_source": "qbittorrent",
+                "from_path": "/Tract/Light/00.mp3",
+                "to_source": "books",
+                "to_folder": "/audiobooks/Light",
+            },
+        )
+    assert not fake.patches
+
+
+@pytest.mark.anyio
+async def test_copy_checks_the_size_afterwards():
+    with pytest.raises(ToolError, match="expected 2430"):
+        await build(CopyFake(copied_size=10)).call_tool(
+            "files_copy",
+            {
+                "from_source": "qbittorrent",
+                "from_path": "/Tract/Light/00.mp3",
+                "to_source": "books",
+                "to_folder": "/audiobooks/Light",
+            },
+        )

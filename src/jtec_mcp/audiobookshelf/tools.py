@@ -5,6 +5,7 @@
   Audiobookshelf library (through FileBrowser), scanned and matched to an ASIN.
   Registered when FileBrowser and slskd are configured too.
 - audiobookshelf_match: re-match a book already in the library.
+- audiobookshelf_rescan: rescan one book's folder after files changed in it.
 
 Options (`[services.audiobookshelf]`):
 
@@ -194,6 +195,35 @@ def register(
             )
         item, more = await _finish(abs_, item["id"], asin, keep_subtitle, region or None)
         return _compact({"matched": _summary(item), "notes": (notes + more) or None})
+
+    @server.tool(annotations=WRITE, structured_output=False)
+    async def audiobookshelf_rescan(book: str) -> str:
+        """Rescan one book's folder, e.g. after files_copy added a missing
+        chapter: Audiobookshelf may not notice files written from elsewhere.
+        `book` is an item id or part of its title. Returns ABS's result
+        (UPDATED, UPTODATE, ...) and the book's runtime and file count
+        before and after; the Audible match is kept."""
+        lib = await _library(abs_)
+        found = await _find_item(abs_, lib["id"], book)
+        before = await abs_.item(found["id"])
+        result = await abs_.scan_item(found["id"])
+        after = await abs_.item(found["id"])
+
+        def stats(i: dict) -> dict:
+            media = i.get("media") or {}
+            return {
+                "hours": round((media.get("duration") or 0) / 3600, 2),
+                "audio_files": len(media.get("audioFiles") or []),
+            }
+
+        return _compact(
+            {
+                "book": _summary(after),
+                "result": result,
+                "before": stats(before),
+                "after": stats(after),
+            }
+        )
 
     if fb is None or slskd is None:
         return

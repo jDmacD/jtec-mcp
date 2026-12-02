@@ -81,6 +81,13 @@ class AudiobookshelfClient:
     async def scan_library(self, library_id: str) -> None:
         check(await self._http.post(f"/libraries/{library_id}/scan"), "Audiobookshelf")
 
+    async def scan_item(self, item_id: str) -> str:
+        """Rescan one item's folder; returns ABS's result (UPDATED, UPTODATE,
+        REMOVED, ...)."""
+        r = await self._http.post(f"/items/{item_id}/scan")
+        body = check(r, "Audiobookshelf").json() if r.content else {}
+        return (body or {}).get("result") or "?"
+
     async def search_audible(
         self, title: str, author: str = "", region: str | None = None
     ) -> list[dict]:

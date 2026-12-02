@@ -198,6 +198,9 @@ class Fake:
                 return httpx.Response(
                     200, json={"updated": True, "libraryItem": self._item(self.items[0]["relPath"])}
                 )
+            if path == "/api/items/li1/scan":
+                self.item_seconds += 240
+                return httpx.Response(200, json={"result": "UPDATED"})
             if path == "/api/items/li1/media":
                 self.patched.append(json.loads(request.content))
                 self.metadata["subtitle"] = None
@@ -352,7 +355,11 @@ async def test_match_reports_a_provider_miss():
 @pytest.mark.anyio
 async def test_import_needs_filebrowser_and_slskd(monkeypatch):
     names = {t.name for t in await build(Fake(), with_files=False).list_tools()}
-    assert names == {"audiobookshelf_audible_search", "audiobookshelf_match"}
+    assert names == {
+        "audiobookshelf_audible_search",
+        "audiobookshelf_match",
+        "audiobookshelf_rescan",
+    }
     monkeypatch.setenv("A", "k")
     monkeypatch.setenv("F", "tok")
     monkeypatch.setenv("S", "k")
@@ -461,3 +468,13 @@ async def test_region_reaches_search_and_match():
         region="us",
     )
     assert fake.providers == ["audible.uk", "audible", "audible"]
+
+
+@pytest.mark.anyio
+async def test_rescan_one_book_reports_before_and_after():
+    fake = Fake(item_seconds=10 * 3600.0)
+    fake.items = [fake._item("James S.A. Corey/Tiamat's Wrath")]
+    out = await call(build(fake), "audiobookshelf_rescan", book="tiamat")
+    assert out["result"] == "UPDATED"
+    assert out["before"]["hours"] == 10.0 and out["after"]["hours"] == 10.07
+    assert ("POST", "abs.test/api/items/li1/scan") in fake.calls
