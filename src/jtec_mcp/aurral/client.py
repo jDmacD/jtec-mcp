@@ -73,6 +73,13 @@ class AurralClient:
     async def album(self, ref: str) -> dict:
         return await self._request("GET", f"/albums/{ref}")
 
+    async def lookup_albums(self, mbids: list[str]) -> dict[str, dict]:
+        """Library state for release-group MBIDs (at most 100), keyed by MBID; an
+        absent key means the album isn't in the library."""
+        if not mbids:
+            return {}
+        return await self._request("POST", "/albums/lookup/batch", json={"mbids": mbids}) or {}
+
     async def album_status(self, album_id: str) -> dict:
         return await self._request("GET", f"/albums/{album_id}/status")
 
