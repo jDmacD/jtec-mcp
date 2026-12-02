@@ -220,11 +220,17 @@ async def test_search_marks_albums_from_library_lookup():
                     ],
                 },
             )
-        if request.url.path == f"/api/library/albums/{RG}":
-            return httpx.Response(200, json={"id": 9, "monitored": False})
-        if request.url.path == f"/api/library/albums/{other}":
-            return httpx.Response(404, json={"error": "Album not found"})
-        raise AssertionError(request.url.path)
+        assert request.url.path == "/api/library/albums/lookup/batch"
+        assert sorted(json.loads(request.content)["mbids"]) == sorted([RG, other])
+        lookup = {
+            "inLibrary": True,
+            "monitored": False,
+            "libraryAlbumId": "9",
+            "status": "complete",
+            "trackCount": 11,
+            "trackFileCount": 11,
+        }
+        return httpx.Response(200, json={RG: lookup})
 
     server = MCPServer("t")
     aurral_tools.register(server, AurralClient(SVC, "k", transport=httpx.MockTransport(handler)))
@@ -245,9 +251,11 @@ async def test_search_marks_albums_from_library_lookup():
         "in_library": True,
         "library_id": "9",
         "monitored": False,
+        "status": "complete",
+        "tracks": "11/11",
     }
     assert [a["in_library"] for a in out["albums"][1:]] == [False, False]
-    assert out["albums"][1]["library_id"] is None
+    assert "library_id" not in out["albums"][1]
 
 
 @pytest.mark.anyio

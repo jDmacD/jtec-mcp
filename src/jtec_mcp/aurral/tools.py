@@ -37,8 +37,14 @@ def _compact(obj) -> str:
     return json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
 
 
-async def _none() -> None:
-    return None
+def _owned(lib: dict) -> dict:
+    """The library state of an owned album, from an album lookup object."""
+    return {
+        "library_id": lib.get("libraryAlbumId"),
+        "monitored": lib.get("monitored"),
+        "status": lib.get("status"),
+        "tracks": f"{lib.get('trackFileCount', 0)}/{lib.get('trackCount', 0)}",
+    }
 
 
 def _norm(title: str) -> str:
@@ -69,16 +75,14 @@ def register(server: MCPServer, client: AurralClient) -> None:
 
         Returns MBIDs and whether each is already in the library. Albums are
         looked up in the library by release group, since Aurral's search never
-        marks an album as owned; `library_id` and `monitored` come from that
-        lookup. Use an album's `release_group` with aurral_album (if in the
+        marks an album as owned; an owned album also gets `library_id`,
+        `monitored`, `status` and `tracks` (available/total). Use an album's `release_group` with aurral_album (if in the
         library) or metadata_album (for editions and track lists, e.g. to give
         slskd_search_album its `track_titles`).
         """
         d = await client.search(query, limit)
         albums = d.get("albums") or []
-        owned = await asyncio.gather(
-            *(client.find_album(a["id"]) if a.get("id") else _none() for a in albums)
-        )
+        owned = await client.lookup_albums(list({a["id"] for a in albums if a.get("id")}))
         return _compact(
             {
                 "artists": [
@@ -98,11 +102,11 @@ def register(server: MCPServer, client: AurralClient) -> None:
                         "type": a.get("primaryType"),
                         "secondary": a.get("secondaryTypes") or None,
                         "date": a.get("releaseDate"),
-                        "in_library": lib is not None,
-                        "library_id": str(lib["id"]) if lib else None,
-                        "monitored": lib.get("monitored") if lib else None,
+                        "in_library": bool(lib),
+                        **(_owned(lib) if lib else {}),
                     }
-                    for a, lib in zip(albums, owned, strict=True)
+                    for a in albums
+                    for lib in [owned.get(a.get("id") or "")]
                 ],
             }
         )
