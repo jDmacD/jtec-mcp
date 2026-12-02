@@ -13,6 +13,10 @@ Pitfalls (v2.38):
 - In `metadata.json` next to the files, null or missing keys are ignored but an
   empty string overrides, and that file outranks everything else on a rescan.
 - `duration` in search results is minutes; an item's `media.duration` is seconds.
+- Providers: `audible` is the US store (audible.com), the rest `audible.<cc>`
+  (uk, ca, au, fr, de, jp, it, in, es). Some titles exist only in one store:
+  Recorded Books audiobooks are often US-only, and the UK search doesn't
+  find them.
 """
 
 from __future__ import annotations
@@ -45,7 +49,12 @@ class AudiobookshelfClient:
 
     @property
     def provider(self) -> str:
-        return f"audible.{self.region}" if self.region else "audible"
+        return self.provider_for(None)
+
+    def provider_for(self, region: str | None) -> str:
+        """ABS provider for an Audible marketplace (default: the configured one)."""
+        r = (region or self.region or "").strip().lower()
+        return "audible" if r in ("", "us", "com") else f"audible.{r}"
 
     async def libraries(self) -> list[dict]:
         r = await self._http.get("/libraries")
@@ -72,16 +81,18 @@ class AudiobookshelfClient:
     async def scan_library(self, library_id: str) -> None:
         check(await self._http.post(f"/libraries/{library_id}/scan"), "Audiobookshelf")
 
-    async def search_audible(self, title: str, author: str = "") -> list[dict]:
-        params = {"provider": self.provider, "title": title}
+    async def search_audible(
+        self, title: str, author: str = "", region: str | None = None
+    ) -> list[dict]:
+        params = {"provider": self.provider_for(region), "title": title}
         if author:
             params["author"] = author
         r = await self._http.get("/search/books", params=params)
         return check(r, "Audiobookshelf").json() or []
 
-    async def match(self, item_id: str, asin: str) -> dict:
+    async def match(self, item_id: str, asin: str, region: str | None = None) -> dict:
         body = {
-            "provider": self.provider,
+            "provider": self.provider_for(region),
             "asin": asin,
             "overrideDetails": True,
             "overrideCover": True,

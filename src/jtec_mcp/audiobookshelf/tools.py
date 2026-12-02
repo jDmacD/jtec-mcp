@@ -8,7 +8,7 @@
 
 Options (`[services.audiobookshelf]`):
 
-    region = "uk"                # Audible marketplace
+    region = "uk"                # default Audible marketplace; each tool takes `region`
     library = "Audiobooks"       # ABS library name (default: the first book library)
     books_source = "books"       # FileBrowser source and folder of that library
     books_dir = "/audiobooks"
@@ -110,11 +110,15 @@ async def _library(abs_: AudiobookshelfClient) -> dict:
 
 
 async def _finish(
-    abs_: AudiobookshelfClient, item_id: str, asin: str, keep_subtitle: bool
+    abs_: AudiobookshelfClient,
+    item_id: str,
+    asin: str,
+    keep_subtitle: bool,
+    region: str | None = None,
 ) -> tuple[dict, list[str]]:
     """Match an item to the ASIN, then blank a series-position subtitle."""
     notes: list[str] = []
-    result = await abs_.match(item_id, asin)
+    result = await abs_.match(item_id, asin, region)
     if result.get("warning"):
         raise ToolError(f"Audiobookshelf match: {result['warning']}")
     item = result.get("libraryItem") or await abs_.item(item_id)
@@ -137,7 +141,7 @@ def register(
 ) -> None:
     @server.tool(annotations=READ, structured_output=False)
     async def audiobookshelf_audible_search(
-        title: str, author: str = "", language: str = "English"
+        title: str, author: str = "", language: str = "English", region: str = ""
     ) -> str:
         """Audible candidates for a book, for picking the ASIN that
         audiobookshelf_import and audiobookshelf_match name the book after.
@@ -147,8 +151,10 @@ def register(
         asin, title, subtitle, author, narrator, series, minutes (runtime),
         year, language and abridged. `language` keeps only that language
         ("" for all). Compare `minutes` with the download's runtime and pick
-        the narration you have."""
-        raw = await abs_.search_audible(title, author)
+        the narration you have. `region` picks the Audible marketplace (us, uk, de, ...; default: the
+        configured one). Some books are in one store only, e.g. Recorded Books
+        titles in the US store. Nothing found: try region="us"."""
+        raw = await abs_.search_audible(title, author, region or None)
         out = [naming.candidate(r) for r in raw]
         if language:
             out = [c for c in out if (c.get("language") or "").casefold() == language.casefold()]
@@ -156,7 +162,11 @@ def register(
 
     @server.tool(annotations=WRITE, structured_output=False)
     async def audiobookshelf_match(
-        book: str, asin: str, keep_subtitle: bool = False, dry_run: bool = True
+        book: str,
+        asin: str,
+        keep_subtitle: bool = False,
+        dry_run: bool = True,
+        region: str = "",
     ) -> str:
         """Re-match a book already in the Audiobookshelf library to an Audible
         ASIN, so its title, author, narrator, series, description and cover
@@ -166,7 +176,9 @@ def register(
         is then blanked, since Music Assistant shows "<title> | <subtitle>";
         `keep_subtitle` keeps it. Dry run (default) shows the current metadata.
         Folders with a metadata.json (written by Chaptarr) are flagged: that
-        file outranks the match when ABS rescans the folder."""
+        file outranks the match when ABS rescans the folder. `region` picks the Audible marketplace (us, uk, de, ...; default: the
+        configured one). Some books are in one store only, e.g. Recorded Books
+        titles in the US store."""
         lib = await _library(abs_)
         found = await _find_item(abs_, lib["id"], book)
         item = await abs_.item(found["id"])
@@ -180,7 +192,7 @@ def register(
             return _compact(
                 {"dry_run": True, "current": _summary(item), "asin": asin, "notes": notes or None}
             )
-        item, more = await _finish(abs_, item["id"], asin, keep_subtitle)
+        item, more = await _finish(abs_, item["id"], asin, keep_subtitle, region or None)
         return _compact({"matched": _summary(item), "notes": (notes + more) or None})
 
     if fb is None or slskd is None:
@@ -214,6 +226,7 @@ def register(
         keep_subtitle: bool = False,
         delete_source: bool | None = None,
         dry_run: bool = True,
+        region: str = "",
     ) -> str:
         """Put a finished slskd audiobook download into the Audiobookshelf
         library, named the way Audible names it.
@@ -221,7 +234,8 @@ def register(
         `slskd_folder` is the folder under slskd's downloads (`local_folder` in
         slskd_downloads; wait for every file to finish first). `asin` comes
         from audiobookshelf_audible_search, and `title`/`author` must find it
-        again there (the search can't look up an ASIN directly).
+        again there (the search can't look up an ASIN directly), in the same
+        `region` (Audible marketplace; default: the configured one).
 
         Steps: copy the audio files and cover images (not ebooks, cue sheets
         etc.) through FileBrowser to `<books_dir>/<Author>/<Title>/` (Audible's
@@ -242,7 +256,7 @@ def register(
         the whole folder. Without `include` it defaults to true."""
         cands = [
             c
-            for c in await abs_.search_audible(title, author)
+            for c in await abs_.search_audible(title, author, region or None)
             if (c.get("asin") or "").upper() == asin.upper()
         ]
         if not cands:
@@ -317,7 +331,7 @@ def register(
                 f"files copied to {dest}, but Audiobookshelf hasn't listed {rel!r} after {SCAN_WAIT_S}s; match it later with audiobookshelf_match"
             )
 
-        item, notes = await _finish(abs_, item["id"], cand["asin"], keep_subtitle)
+        item, notes = await _finish(abs_, item["id"], cand["asin"], keep_subtitle, region or None)
         warning = naming.duration_warning(
             (item.get("media") or {}).get("duration"), cand.get("duration")
         )

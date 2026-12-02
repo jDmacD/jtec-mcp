@@ -145,6 +145,7 @@ class Fake:
         }
         self.items: list[dict] = []
         self.calls: list[tuple[str, str]] = []
+        self.providers: list[str] = []  # provider of each search and match
         self.patched: list[dict] = []
         self.deleted: list[str] = []
         self.metadata = {"subtitle": None}
@@ -173,6 +174,7 @@ class Fake:
         self.calls.append((m, f"{host}{path}"))
         if host == "abs.test":
             if path == "/api/search/books":
+                self.providers.append(q.get("provider"))
                 return httpx.Response(200, json=[TIAMAT, ITALIAN])
             if path == "/api/libraries":
                 return httpx.Response(
@@ -189,6 +191,7 @@ class Fake:
             if path == "/api/libraries/lib1/items":
                 return httpx.Response(200, json={"results": self.items, "total": len(self.items)})
             if path == "/api/items/li1/match":
+                self.providers.append(json.loads(request.content)["provider"])
                 if self.match_warning:
                     return httpx.Response(200, json={"warning": self.match_warning})
                 self.metadata["subtitle"] = "The Expanse, Book 8"
@@ -433,3 +436,28 @@ async def test_a_refused_cleanup_is_reported_not_raised():
     )
     assert out["imported"]["title"] == "Tiamat's Wrath"
     assert out["source_deleted"].startswith("not deleted") and "403" in out["source_deleted"]
+
+
+def test_provider_for_region():
+    abs_ = AudiobookshelfClient(ServiceConfig("audiobookshelf", "https://abs.test", "A"), "k")
+    assert abs_.provider == "audible.uk"
+    assert abs_.provider_for("us") == "audible"
+    assert abs_.provider_for("DE") == "audible.de"
+    assert abs_.provider_for("") == "audible.uk"
+
+
+@pytest.mark.anyio
+async def test_region_reaches_search_and_match():
+    fake = Fake()
+    server = build(fake)
+    await call(server, "audiobookshelf_audible_search", title="Tiamat's Wrath")
+    await call(
+        server,
+        "audiobookshelf_import",
+        slskd_folder="Tiamat",
+        asin="1980006520",
+        title="Tiamat's Wrath",
+        dry_run=False,
+        region="us",
+    )
+    assert fake.providers == ["audible.uk", "audible", "audible"]
