@@ -231,6 +231,66 @@ def register(server: MCPServer, client: SlskdClient) -> None:
             }
         )
 
+    @server.tool(annotations=QUEUE, structured_output=False)
+    async def slskd_retry_downloads(
+        ids: list[str] | None = None,
+        username: str | None = None,
+    ) -> str:
+        """Retry failed downloads one file at a time, without requeueing the
+        rest of the folder.
+
+        `ids` are transfer ids from slskd_downloads; without them, every failed
+        transfer (a finished state other than "Completed, Succeeded": Errored,
+        TimedOut, Rejected, Cancelled) is retried, for `username` only if given.
+        Each file is queued again from the same peer with its exact name and
+        size (what slskd's own Retry does), then its old entry is removed.
+        Files still queued or running, or already succeeded, are skipped.
+        """
+        wanted = set(ids or [])
+        retry: list[tuple[str, dict]] = []
+        skipped = []
+        for user in await client.downloads(username):
+            for d in user.get("directories", []):
+                for f in d.get("files", []):
+                    if wanted and f.get("id") not in wanted:
+                        continue
+                    state = f.get("state", "")
+                    failed = state.startswith(FINISHED) and state != "Completed, Succeeded"
+                    if failed:
+                        retry.append((user["username"], f))
+                    elif wanted:
+                        skipped.append({"file": f["filename"].rpartition("\\")[2], "state": state})
+        if wanted and not retry and not skipped:
+            raise ToolError(f"no transfers with ids {sorted(wanted)}")
+
+        by_user: dict[str, list[dict]] = {}
+        for user, f in retry:
+            by_user.setdefault(user, []).append(f)
+        out = []
+        for user, files in by_user.items():
+            result = await client.enqueue(user, files)
+            errors = {
+                x.get("filename"): x.get("error") or x.get("message")
+                for x in result.get("failed", [])
+                if isinstance(x, dict)
+            }
+            refused = len(result.get("failed", [])) - len(errors)  # unattributable failures
+            for f in files:
+                ok = f["filename"] not in errors and not refused
+                if ok:
+                    # The new transfer has its own id; drop the failed one.
+                    await client.remove_download(user, f["id"])
+                out.append(
+                    {
+                        "user": user,
+                        "file": f["filename"].rpartition("\\")[2],
+                        "was": f.get("state"),
+                        "requeued": ok,
+                        "error": errors.get(f["filename"]),
+                    }
+                )
+        return _compact({"retried": out, "skipped": skipped or None})
+
     @server.tool(annotations=CLEAR, structured_output=False)
     async def slskd_clear_downloads(
         username: str | None = None,

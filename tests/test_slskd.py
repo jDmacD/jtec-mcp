@@ -41,6 +41,7 @@ async def test_tools_registered_only_with_key(monkeypatch):
         "slskd_conversations",
         "slskd_download_folder",
         "slskd_clear_downloads",
+        "slskd_retry_downloads",
         "slskd_reply",
         "slskd_acknowledge",
     }
@@ -260,3 +261,87 @@ async def test_downloads_wait_returns_at_once_when_nothing_listed():
     server = await _tools(FakeSlskd([]))
     out = await _call(server, "slskd_downloads", wait_s=600)
     assert out == {"finished": True, "waited_s": 0, "folders": []}
+
+
+def _retry_downloads():
+    return [
+        {
+            "username": "peer",
+            "directories": [
+                {
+                    "directory": "m\\Book",
+                    "files": [
+                        {
+                            "id": "1",
+                            "filename": "m\\Book\\00.mp3",
+                            "size": 5,
+                            "state": "Completed, Errored",
+                        },
+                        {
+                            "id": "2",
+                            "filename": "m\\Book\\01.mp3",
+                            "size": 6,
+                            "state": "Completed, Succeeded",
+                        },
+                        {
+                            "id": "3",
+                            "filename": "m\\Book\\02.mp3",
+                            "size": 7,
+                            "state": "Completed, TimedOut",
+                        },
+                        {
+                            "id": "4",
+                            "filename": "m\\Book\\03.mp3",
+                            "size": 8,
+                            "state": "Queued, Remotely",
+                        },
+                    ],
+                }
+            ],
+        }
+    ]
+
+
+@pytest.mark.anyio
+async def test_retry_one_file_requeues_it_and_drops_the_old_entry():
+    import json
+
+    fake = FakeSlskd(_retry_downloads())
+    server = await _tools(fake)
+    out = await _call(server, "slskd_retry_downloads", ids=["1"])
+    assert [(r["file"], r["requeued"]) for r in out["retried"]] == [("00.mp3", True)]
+    (post,) = fake.calls("POST")
+    assert post.url.path.endswith("/downloads/peer")
+    assert json.loads(post.content) == [{"filename": "m\\Book\\00.mp3", "size": 5}]
+    (delete,) = fake.calls("DELETE")
+    assert delete.url.path.endswith("/peer/1")
+
+
+@pytest.mark.anyio
+async def test_retry_without_ids_takes_every_failed_and_skips_the_rest():
+    fake = FakeSlskd(_retry_downloads())
+    server = await _tools(fake)
+    out = await _call(server, "slskd_retry_downloads")
+    assert sorted(r["file"] for r in out["retried"]) == ["00.mp3", "02.mp3"]
+    out = await _call(server, "slskd_retry_downloads", ids=["2", "4"])
+    assert out["retried"] == [] and {s["file"] for s in out["skipped"]} == {"01.mp3", "03.mp3"}
+
+
+@pytest.mark.anyio
+async def test_retry_keeps_the_old_entry_when_slskd_refuses():
+    fake = FakeSlskd(_retry_downloads())
+    orig = fake.__call__
+
+    def refuse(request):
+        if request.method == "POST":
+            fake.requests.append(request)
+            return httpx.Response(
+                200,
+                json={"enqueued": [], "failed": [{"filename": "m\\Book\\00.mp3", "error": "nope"}]},
+            )
+        return orig(request)
+
+    server = await _tools(refuse)
+    out = await _call(server, "slskd_retry_downloads", ids=["1"])
+    assert out["retried"][0]["requeued"] is False and out["retried"][0]["error"] == "nope"
+    assert not fake.calls("DELETE")
