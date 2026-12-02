@@ -21,7 +21,7 @@ call, not a dozen requests and a page of JSON.
 | | `slskd_retry_downloads` | Retry failed downloads file by file (by transfer id, or every failed one), without requeueing the rest of the folder. |
 | | `slskd_reply`, `slskd_acknowledge` | Answer a peer's message (e.g. an anti-bot question), or mark it read. |
 | [Aurral](https://github.com/lklynet/aurral) (music library) | `aurral_album` | One album at a glance (by id, MusicBrainz ID or album link): what's missing, which folders hold its files, and other albums with the same title, the signs of a mixed or split album. |
-| | `aurral_import_folder` | Bring a downloaded folder into the library (hardlinked by default); checks only, unless told to go ahead. |
+| | `aurral_import_folder` | Bring a downloaded folder into the library (hardlinked by default); checks only, unless told to go ahead. Optionally calls a webhook afterwards (`import_webhook_env`), e.g. to start a Music Assistant sync. |
 | | `aurral_album_jobs` | An album's download jobs with each one's source and Soulseek peer: whether it's being pieced together from many peers, and what's still running or blocked. |
 | | `aurral_queue` | The whole download queue: counts by status, what's downloading, hourly done/failed, rate and ETA for what's pending, and which albums and errors are behind recent failures. |
 | | `aurral_search` | Find artists and albums (with their MusicBrainz IDs) and whether they're already in the library. |

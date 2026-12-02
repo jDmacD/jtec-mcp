@@ -288,6 +288,7 @@ def register(server: MCPServer, client: AurralClient) -> None:
         monitor: str = "none",
         dry_run: bool = True,
         timeout_s: int = 300,
+        notify: bool = True,
     ) -> str:
         """Import a folder of downloaded files (e.g. a finished slskd download)
         into the library.
@@ -307,6 +308,13 @@ def register(server: MCPServer, client: AurralClient) -> None:
 
         Defaults to `dry_run`, which only checks the folder. With dry_run=false it
         imports, waits for the operation, and lists anything not imported.
+
+        Imports through this API don't fire Aurral's own `notifyTrackAdded`
+        webhook (only its download pipeline does). If an import webhook is
+        configured, a completed import that added files POSTs
+        `{"event": "notifyTrackAdded", "source": "jtec-mcp", ...}` to it instead
+        (e.g. Home Assistant, to start a Music Assistant sync); `webhook` in the
+        result says whether it was sent. `notify=False` skips it.
         """
         if dry_run:
             check = await client.ingest_check(source_path)
@@ -326,18 +334,27 @@ def register(server: MCPServer, client: AurralClient) -> None:
             for i in items
             if i.get("status") != "done"
         ]
-        return _compact(
-            {
-                "operation": op["id"],
-                "status": op.get("status"),
-                "error": op.get("error"),
-                "counts": op.get("counts"),
-                "targets": sorted(
-                    {posixpath.dirname(i["target"]) for i in items if i.get("target")}
-                ),
-                "not_imported": not_done,
-            }
-        )
+        targets = sorted({posixpath.dirname(i["target"]) for i in items if i.get("target")})
+        out = {
+            "operation": op["id"],
+            "status": op.get("status"),
+            "error": op.get("error"),
+            "counts": op.get("counts"),
+            "targets": targets,
+            "not_imported": not_done,
+        }
+        done = (op.get("counts") or {}).get("done", 0)
+        if notify and op.get("status") == "complete" and done:
+            out["webhook"] = await client.notify_import(
+                {
+                    "event": "notifyTrackAdded",
+                    "source": "jtec-mcp",
+                    "operation": op["id"],
+                    "tracks": done,
+                    "targets": targets,
+                }
+            )
+        return _compact(out)
 
     @server.tool(annotations=CHANGE, structured_output=False)
     async def aurral_refresh(

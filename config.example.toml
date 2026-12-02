@@ -10,6 +10,10 @@ key_field = "SLSKD_API_KEY"   # the variable holds JSON; omit for a bare key
 
 [services.aurral]
 url = "https://music.example.lan"   # the secret is the bare API key: no key_field
+# Optional: POST to a webhook after aurral_import_folder adds files, since
+# Aurral's own notifyTrackAdded webhook only fires for its downloads. Names the
+# environment variable holding the URL (e.g. a Home Assistant webhook).
+# import_webhook_env = "AURRAL_IMPORT_WEBHOOK"
 
 [services.metadata]
 # Lidarr's public MusicBrainz mirror; no key needed.

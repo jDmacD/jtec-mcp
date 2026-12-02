@@ -155,6 +155,7 @@ async def test_import_runs_waits_and_reports_leftovers(monkeypatch):
     assert out["status"] == "complete" and "hardlinked" not in out
     assert out["targets"] == ["Artist/Album"]
     assert out["not_imported"] == [{"source": "b.flac", "status": "skipped", "reason": "duplicate"}]
+    assert out["webhook"] == "not configured"
 
 
 @pytest.mark.anyio
@@ -230,3 +231,54 @@ async def test_search_summarises_artists_and_albums():
         "in_library": True,
         "library_id": 9,
     }
+
+
+HOOK = "http://ha.example.lan:8123/api/webhook/abc"
+
+
+async def _hook_server(fake, monkeypatch, status=200):
+    async def no_sleep(*_):
+        return None
+
+    monkeypatch.setattr(aurral_tools.asyncio, "sleep", no_sleep)
+    monkeypatch.setenv("AURRAL_IMPORT_WEBHOOK", HOOK)
+    hooks = []
+
+    def handler(request):
+        if request.url.host == "ha.example.lan":
+            hooks.append(request)
+            return httpx.Response(status)
+        return fake(request)
+
+    svc = ServiceConfig(
+        "aurral",
+        "https://aurral.test",
+        "AURRAL",
+        options={"import_webhook_env": "AURRAL_IMPORT_WEBHOOK"},
+    )
+    server = MCPServer("t")
+    aurral_tools.register(server, AurralClient(svc, "k", transport=httpx.MockTransport(handler)))
+    return server, hooks
+
+
+@pytest.mark.anyio
+async def test_import_posts_webhook_without_api_key(monkeypatch):
+    server, hooks = await _hook_server(FakeAurral(), monkeypatch)
+    out = await _call(server, "aurral_import_folder", source_path="/dl/Album", dry_run=False)
+    assert out["webhook"] == "sent"
+    (hook,) = hooks
+    assert "X-Api-Key" not in hook.headers
+    body = json.loads(hook.content)
+    assert body["event"] == "notifyTrackAdded" and body["tracks"] == 1
+    assert body["targets"] == ["Artist/Album"]
+
+
+@pytest.mark.anyio
+async def test_import_webhook_skipped_or_failed(monkeypatch):
+    server, hooks = await _hook_server(FakeAurral(), monkeypatch)
+    await _call(server, "aurral_import_folder", source_path="/dl/A", dry_run=False, notify=False)
+    await _call(server, "aurral_import_folder", source_path="/dl/A")  # dry run
+    assert hooks == []
+    server, hooks = await _hook_server(FakeAurral(), monkeypatch, status=404)
+    out = await _call(server, "aurral_import_folder", source_path="/dl/A", dry_run=False)
+    assert out["webhook"] == "failed: HTTP 404"

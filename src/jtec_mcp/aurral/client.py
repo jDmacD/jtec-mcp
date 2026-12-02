@@ -3,6 +3,7 @@ published; endpoints follow Aurral's backend routes (routes/library/handlers).""
 
 from __future__ import annotations
 
+import os
 import re
 
 import httpx
@@ -40,6 +41,23 @@ class AurralClient:
             timeout=60,
             transport=transport,
         )
+        # Optional: a webhook to POST after an import (e.g. Home Assistant's,
+        # to start a Music Assistant sync). The URL is read from the environment
+        # variable named by `import_webhook_env`, since a webhook id is a secret.
+        env = service.options.get("import_webhook_env")
+        self.import_webhook = os.environ.get(env, "").strip() if env else ""
+        self._hook = httpx.AsyncClient(timeout=15, transport=transport)
+
+    async def notify_import(self, payload: dict) -> str:
+        """POST `payload` to the import webhook: "sent", "not configured", or
+        "failed: <reason>". Never raises: the import itself already succeeded."""
+        if not self.import_webhook:
+            return "not configured"
+        try:
+            r = await self._hook.post(self.import_webhook, json=payload)
+        except httpx.HTTPError as e:
+            return f"failed: {type(e).__name__}"
+        return "sent" if r.is_success else f"failed: HTTP {r.status_code}"
 
     async def _request(self, method: str, path: str, **kw):
         """Library API call; `path` is relative to /api/library."""
