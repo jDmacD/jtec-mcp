@@ -2,6 +2,7 @@ import httpx
 import pytest
 
 from jtec_mcp.config import ServiceConfig
+from jtec_mcp.errors import ToolError
 from jtec_mcp.server import build
 from jtec_mcp.slskd.client import SlskdClient
 
@@ -41,6 +42,7 @@ async def test_tools_registered_only_with_key(monkeypatch):
         "slskd_conversations",
         "slskd_download_folder",
         "slskd_clear_downloads",
+        "slskd_delete_download",
         "slskd_retry_downloads",
         "slskd_reply",
         "slskd_acknowledge",
@@ -345,3 +347,109 @@ async def test_retry_keeps_the_old_entry_when_slskd_refuses():
     out = await _call(server, "slskd_retry_downloads", ids=["1"])
     assert out["retried"][0]["requeued"] is False and out["retried"][0]["error"] == "nope"
     assert not fake.calls("DELETE")
+
+
+def _delete_fake():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        path = request.url.path
+        if path.startswith("/api/v0/files/downloads/directories/") and request.method == "GET":
+            assert request.url.params["recursive"] == "true"
+            return httpx.Response(
+                200,
+                json={
+                    "name": "1998 - Album",
+                    "files": [
+                        {"name": "01 A.flac", "fullName": "01 A.flac", "length": 30_000_000},
+                        {"name": "02 B.flac", "fullName": "02 B.flac", "length": 20_000_000},
+                    ],
+                    "directories": [],
+                },
+            )
+        if path.startswith("/api/v0/files/downloads/directories/"):
+            return httpx.Response(204)
+        if path.rstrip("/") == "/api/v0/transfers/downloads":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "username": "peer",
+                        "directories": [
+                            {
+                                "directory": "music\\X\\1998 - Album",
+                                "files": [
+                                    {"id": "f1", "state": "Completed, Succeeded"},
+                                    {"id": "f2", "state": "InProgress"},
+                                ],
+                            },
+                            {
+                                "directory": "music\\Other",
+                                "files": [{"id": "f3", "state": "Completed, Succeeded"}],
+                            },
+                        ],
+                    }
+                ],
+            )
+        return httpx.Response(204)
+
+    return handler, calls
+
+
+async def _delete_server(handler):
+    from mcp.server.mcpserver import MCPServer
+
+    from jtec_mcp.slskd import tools
+
+    server = MCPServer("t")
+    tools.register(server, SlskdClient(SVC, "k", transport=httpx.MockTransport(handler)))
+    return server
+
+
+@pytest.mark.anyio
+async def test_delete_download_dry_run_lists_only():
+    import json
+
+    handler, calls = _delete_fake()
+    server = await _delete_server(handler)
+    r = await server.call_tool("slskd_delete_download", {"folder": "1998 - Album"})
+    out = json.loads(r.content[0].text)
+    assert out == {
+        "dry_run": True,
+        "folder": "1998 - Album",
+        "files": 2,
+        "size_mb": 50.0,
+        "names": ["01 A.flac", "02 B.flac"],
+    }
+    assert all(c.method == "GET" for c in calls)
+
+
+@pytest.mark.anyio
+async def test_delete_download_deletes_and_clears_finished_transfers():
+    import base64
+    import json
+    from urllib.parse import unquote
+
+    handler, calls = _delete_fake()
+    server = await _delete_server(handler)
+    r = await server.call_tool(
+        "slskd_delete_download", {"folder": "1998 - Album", "dry_run": False}
+    )
+    out = json.loads(r.content[0].text)
+    assert out["deleted"] and out["transfers_cleared"] == 1
+    (delete,) = [c for c in calls if c.method == "DELETE" and "/files/" in c.url.path]
+    encoded = unquote(delete.url.path.rpartition("/")[2])
+    assert base64.b64decode(encoded).decode() == "1998 - Album"
+    removed = [c.url.path for c in calls if c.method == "DELETE" and "/transfers/" in c.url.path]
+    assert len(removed) == 1 and removed[0].endswith("/f1")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("folder", ["", "/", "..", "a/../..", "."])
+async def test_delete_download_refuses_root_and_traversal(folder):
+    handler, calls = _delete_fake()
+    server = await _delete_server(handler)
+    with pytest.raises(ToolError, match="not a folder"):
+        await server.call_tool("slskd_delete_download", {"folder": folder, "dry_run": False})
+    assert not calls

@@ -18,6 +18,7 @@ call, not a dozen requests and a page of JSON.
 | | `slskd_conversations` | Unread private messages, such as peers asking a question before they share. |
 | | `slskd_download_folder` | Download one of the search's folders (by its number), so the whole album comes from one peer. |
 | | `slskd_clear_downloads` | Tidy finished (or failed, or stuck) entries from the transfer list; dry run by default. |
+| | `slskd_delete_download` | Delete a downloaded folder from disk (a duplicate, or one already imported) and its finished transfer entries; dry run by default. Needs slskd's `remote_file_management`. |
 | | `slskd_retry_downloads` | Retry failed downloads file by file (by transfer id, or every failed one), without requeueing the rest of the folder. |
 | | `slskd_reply`, `slskd_acknowledge` | Answer a peer's message (e.g. an anti-bot question), or mark it read. |
 | [Aurral](https://github.com/lklynet/aurral) (music library) | `aurral_album` | One album at a glance (by id, MusicBrainz ID or album link): what's missing, which folders hold its files, and other albums with the same title, the signs of a mixed or split album. |

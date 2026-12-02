@@ -93,6 +93,17 @@ class SlskdClient:
     async def conversation(self, username: str) -> dict:
         return await self._get(f"/conversations/{quote(username, safe='')}", includeMessages="true")
 
+    async def download_directory(self, name: str) -> dict:
+        """List a folder under slskd's downloads directory, recursively: `files`
+        (each with a `fullName` relative to the folder and a `length`) and
+        `directories`. Raises ToolError (404) if it doesn't exist."""
+        encoded = base64.b64encode(name.encode()).decode()
+        r = await self._http.get(
+            f"/files/downloads/directories/{quote(encoded, safe='')}",
+            params={"recursive": "true"},
+        )
+        return check(r, "slskd").json()
+
     async def delete_download_directory(self, name: str) -> None:
         """Delete a folder under slskd's downloads directory (from disk).
         slskd refuses (403) unless `remote_file_management: true`."""

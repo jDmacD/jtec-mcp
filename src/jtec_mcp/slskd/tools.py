@@ -329,6 +329,50 @@ def register(server: MCPServer, client: SlskdClient) -> None:
             }
         )
 
+    @server.tool(annotations=CLEAR, structured_output=False)
+    async def slskd_delete_download(
+        folder: str, dry_run: bool = True, clear_transfers: bool = True
+    ) -> str:
+        """Delete a downloaded folder from slskd's downloads directory (from
+        disk), e.g. a duplicate of an album the library already has, or a
+        download that has been imported.
+
+        `folder` is the folder's name under the downloads directory: the
+        `local_folder` slskd_downloads gives. Defaults to `dry_run`, which lists
+        what would go (file count, size, file names). With dry_run=false it
+        deletes the folder and, with `clear_transfers`, removes that folder's
+        finished entries from the transfer list. Files hardlinked into a library
+        (Aurral's default import) stay in the library.
+
+        Needs slskd's `remote_file_management: true` (otherwise 403).
+        """
+        name = folder.replace("\\", "/").strip().strip("/")
+        if not name or name in (".", "..") or ".." in name.split("/"):
+            raise ToolError(f"not a folder under slskd's downloads: {folder!r}")
+        listing = await client.download_directory(name)
+        files = listing.get("files") or []
+        summary = {
+            "folder": name,
+            "files": len(files),
+            "size_mb": round(sum(f.get("length") or 0 for f in files) / 1e6, 1),
+        }
+        if dry_run:
+            names = sorted(f.get("fullName") or f.get("name") or "" for f in files)
+            return _compact({"dry_run": True, **summary, "names": names[:50]})
+        await client.delete_download_directory(name)
+        cleared = 0
+        if clear_transfers:
+            leaf = name.rpartition("/")[2]
+            for user in await client.downloads():
+                for d in user.get("directories", []):
+                    if (d.get("directory") or "").rpartition("\\")[2] != leaf:
+                        continue
+                    for f in d.get("files", []):
+                        if f.get("state", "").startswith(FINISHED):
+                            await client.remove_download(user["username"], f["id"])
+                            cleared += 1
+        return _compact({"deleted": True, **summary, "transfers_cleared": cleared})
+
     @server.tool(annotations=SEND, structured_output=False)
     async def slskd_reply(username: str, message: str) -> str:
         """Send a private message to a Soulseek user.
