@@ -73,6 +73,14 @@ class AurralClient:
     async def album(self, ref: str) -> dict:
         return await self._request("GET", f"/albums/{ref}")
 
+    async def find_album(self, ref: str) -> dict | None:
+        """The library album for `ref`, or None if it isn't in the library (404)."""
+        r = await self._http.get(f"/library/albums/{ref}")
+        if r.status_code == 404:
+            return None
+        check(r, "Aurral")
+        return r.json()
+
     async def album_status(self, album_id: str) -> dict:
         return await self._request("GET", f"/albums/{album_id}/status")
 

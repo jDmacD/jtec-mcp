@@ -197,30 +197,44 @@ async def test_errors_carry_aurrals_message():
 
 
 @pytest.mark.anyio
-async def test_search_summarises_artists_and_albums():
+async def test_search_marks_albums_from_library_lookup():
+    other = "2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091"
+
     def handler(request):
-        assert request.url.path == "/api/search/unified"
-        return httpx.Response(
-            200,
-            json={
-                "artists": [{"name": "E", "id": "a1", "hasMbid": True, "inLibrary": False}],
-                "albums": [
-                    {
-                        "title": "E",
-                        "artistName": "E",
-                        "id": RG,
-                        "primaryType": "Album",
-                        "inLibrary": True,
-                        "libraryAlbumId": 9,
-                    }
-                ],
-            },
-        )
+        if request.url.path == "/api/search/unified":
+            # Aurral's unified search always reports albums as not in the library.
+            return httpx.Response(
+                200,
+                json={
+                    "artists": [{"name": "E", "id": "a1", "hasMbid": True, "inLibrary": True}],
+                    "albums": [
+                        {
+                            "title": "E",
+                            "artistName": "E",
+                            "id": RG,
+                            "primaryType": "Album",
+                            "inLibrary": False,
+                        },
+                        {"title": "F", "artistName": "E", "id": other, "inLibrary": False},
+                        {"title": "G", "artistName": "E", "id": None, "inLibrary": False},
+                    ],
+                },
+            )
+        if request.url.path == f"/api/library/albums/{RG}":
+            return httpx.Response(200, json={"id": 9, "monitored": False})
+        if request.url.path == f"/api/library/albums/{other}":
+            return httpx.Response(404, json={"error": "Album not found"})
+        raise AssertionError(request.url.path)
 
     server = MCPServer("t")
     aurral_tools.register(server, AurralClient(SVC, "k", transport=httpx.MockTransport(handler)))
     out = await _call(server, "aurral_search", query="e")
-    assert out["artists"][0]["mbid"] == "a1"
+    assert out["artists"][0] == {
+        "name": "E",
+        "mbid": "a1",
+        "disambiguation": None,
+        "in_library": True,
+    }
     assert out["albums"][0] == {
         "title": "E",
         "artist": "E",
@@ -229,8 +243,24 @@ async def test_search_summarises_artists_and_albums():
         "secondary": None,
         "date": None,
         "in_library": True,
-        "library_id": 9,
+        "library_id": "9",
+        "monitored": False,
     }
+    assert [a["in_library"] for a in out["albums"][1:]] == [False, False]
+    assert out["albums"][1]["library_id"] is None
+
+
+@pytest.mark.anyio
+async def test_search_surfaces_library_lookup_errors():
+    def handler(request):
+        if request.url.path == "/api/search/unified":
+            return httpx.Response(200, json={"albums": [{"title": "E", "id": RG}]})
+        return httpx.Response(500, json={"error": "boom"})
+
+    server = MCPServer("t")
+    aurral_tools.register(server, AurralClient(SVC, "k", transport=httpx.MockTransport(handler)))
+    with pytest.raises(ToolError, match="500 boom"):
+        await server.call_tool("aurral_search", {"query": "e"})
 
 
 HOOK = "http://ha.example.lan:8123/api/webhook/abc"

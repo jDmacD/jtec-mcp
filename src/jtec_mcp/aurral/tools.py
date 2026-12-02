@@ -37,6 +37,10 @@ def _compact(obj) -> str:
     return json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
 
 
+async def _none() -> None:
+    return None
+
+
 def _norm(title: str) -> str:
     return " ".join(title.lower().split())
 
@@ -63,13 +67,18 @@ def register(server: MCPServer, client: AurralClient) -> None:
     async def aurral_search(query: str, limit: int = 5) -> str:
         """Search Aurral's catalogue (MusicBrainz-backed) for artists and albums.
 
-        Returns MBIDs and whether each is already in the library (`in_library`
-        can lag behind a recent import; aurral_album is authoritative). Use an album's
-        `release_group` with aurral_album (if in the library) or
-        metadata_album (for editions and track lists, e.g. to give
+        Returns MBIDs and whether each is already in the library. Albums are
+        looked up in the library by release group, since Aurral's search never
+        marks an album as owned; `library_id` and `monitored` come from that
+        lookup. Use an album's `release_group` with aurral_album (if in the
+        library) or metadata_album (for editions and track lists, e.g. to give
         slskd_search_album its `track_titles`).
         """
         d = await client.search(query, limit)
+        albums = d.get("albums") or []
+        owned = await asyncio.gather(
+            *(client.find_album(a["id"]) if a.get("id") else _none() for a in albums)
+        )
         return _compact(
             {
                 "artists": [
@@ -89,10 +98,11 @@ def register(server: MCPServer, client: AurralClient) -> None:
                         "type": a.get("primaryType"),
                         "secondary": a.get("secondaryTypes") or None,
                         "date": a.get("releaseDate"),
-                        "in_library": a.get("inLibrary"),
-                        "library_id": a.get("libraryAlbumId"),
+                        "in_library": lib is not None,
+                        "library_id": str(lib["id"]) if lib else None,
+                        "monitored": lib.get("monitored") if lib else None,
                     }
-                    for a in d.get("albums") or []
+                    for a, lib in zip(albums, owned, strict=True)
                 ],
             }
         )
