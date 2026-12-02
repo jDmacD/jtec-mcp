@@ -158,6 +158,72 @@ async def test_prowlarr_enable_indexer():
     assert put.url.params["forceSave"] == "true" and json.loads(put.content)["enable"] is True
 
 
+def prowlarr_search_handler(seen):
+    def handler(request):
+        seen.append(request)
+        p = request.url.path.removeprefix("/api/v1")
+        if p == "/search" and request.method == "GET":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "guid": "g-low",
+                        "indexerId": 7,
+                        "indexer": "1337x",
+                        "title": "Light - M John Harrison (mp3)",
+                        "size": 380_000_000,
+                        "seeders": 2,
+                        "categories": [{"id": 3030}],
+                        "downloadUrl": "http://prowlarr/7/download?apikey=SECRET",
+                        "magnetUrl": "magnet:?xt=SECRET",
+                        "publishDate": "2021-05-01T00:00:00Z",
+                        "protocol": "torrent",
+                    },
+                    {
+                        "guid": "g-high",
+                        "indexerId": 14,
+                        "indexer": "kat",
+                        "title": "M. John Harrison - Light [Audiobook]",
+                        "size": 400_000_000,
+                        "seeders": 12,
+                        "categories": [{"id": 3030}],
+                        "downloadUrl": "http://prowlarr/14/download?apikey=SECRET",
+                        "protocol": "torrent",
+                    },
+                    {"guid": "g-dead", "indexerId": 7, "title": "dead", "seeders": 0},
+                ],
+            )
+        if p == "/search" and request.method == "POST":
+            return httpx.Response(200, json={"title": "M. John Harrison - Light", "indexer": "kat"})
+        return httpx.Response(404)
+
+    return handler
+
+
+@pytest.mark.anyio
+async def test_prowlarr_search_ranks_filters_and_hides_download_urls():
+    seen = []
+    s = server_for("prowlarr", prowlarr_search_handler(seen))
+    out = await call(
+        s, "prowlarr_search", query="Harrison Light", categories=[3030, 7000], min_seeders=1
+    )
+    assert [r["guid"] for r in out["results"]] == ["g-high", "g-low"]
+    assert out["total"] == 3 and out["results"][0]["categories"] == ["audiobook"]
+    assert "SECRET" not in json.dumps(out)
+    q = seen[0].url.params
+    assert q["query"] == "Harrison Light" and q.get_list("categories") == ["3030", "7000"]
+
+
+@pytest.mark.anyio
+async def test_prowlarr_grab_posts_guid_and_indexer():
+    seen = []
+    s = server_for("prowlarr", prowlarr_search_handler(seen))
+    out = await call(s, "prowlarr_grab", guid="g-high", indexer_id=14)
+    assert out == {"grabbed": True, "title": "M. John Harrison - Light", "indexer": "kat"}
+    (post,) = seen
+    assert json.loads(post.content) == {"guid": "g-high", "indexerId": 14}
+
+
 def bazarr_handler(sent):
     def handler(request):
         p = request.url.path.removeprefix("/api")

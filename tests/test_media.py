@@ -410,7 +410,13 @@ async def test_registration_follows_configured_services(monkeypatch):
     assert names == arr
     with_prowlarr = {"radarr": svc("radarr"), "prowlarr": svc("prowlarr")}
     names = {t.name for t in await build(with_prowlarr).list_tools()}
-    assert names == arr | {"prowlarr_indexers", "prowlarr_test", "prowlarr_set_indexer"}
+    assert names == arr | {
+        "prowlarr_indexers",
+        "prowlarr_test",
+        "prowlarr_set_indexer",
+        "prowlarr_search",
+        "prowlarr_grab",
+    }
     services = {n: svc(n) for n in ("radarr", "sonarr", "qbittorrent", "jellyfin", "bazarr")}
     names = {t.name for t in await build(services).list_tools()}
     assert names == arr | {

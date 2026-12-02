@@ -1,4 +1,14 @@
-"""Prowlarr tools: indexer status, tests, and enabling or disabling an indexer."""
+"""Prowlarr tools: indexer status, tests, enabling or disabling an indexer,
+and free-text search across the indexers (with a grab to Prowlarr's
+download client).
+
+Search (`GET /api/v1/search`, the call arr-mcp's prowlarr_search makes):
+`query`, `type` (search, tvsearch, movie, music, book), repeated
+`categories` and `indexerIds`. Results carry `downloadUrl`/`magnetUrl`
+with Prowlarr's API key in them: never return those. A grab is
+`POST /api/v1/search` with `{guid, indexerId}` from a recent search; Prowlarr
+looks the release up in its cache and sends it to its own download client.
+"""
 
 from __future__ import annotations
 
@@ -18,6 +28,20 @@ TEST = ToolAnnotations(
 # An indexer behind FlareSolverr can take over a minute per test.
 TEST_TIMEOUT = 180
 
+SEARCH_TIMEOUT = 180
+GRAB = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True
+)
+# Prowlarr category ids, for the tool docs and the results.
+CATEGORIES = {
+    2000: "movies",
+    3000: "audio",
+    3030: "audiobook",
+    5000: "tv",
+    7000: "books",
+    7020: "ebook",
+}
+
 CHANGE = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False
 )
@@ -32,7 +56,76 @@ def _failures(result: dict) -> list[str] | None:
     return [m for m in msgs if m] or None
 
 
+def _release(r: dict) -> dict:
+    """A search result as the agent needs it (no download URLs: they hold the API key)."""
+    cats = [x.get("id") for x in r.get("categories") or []]
+    return {
+        "guid": r.get("guid"),
+        "indexer_id": r.get("indexerId"),
+        "indexer": r.get("indexer"),
+        "title": r.get("title"),
+        "mb": round((r.get("size") or 0) / 1e6, 1),
+        "seeders": r.get("seeders"),
+        "leechers": r.get("leechers"),
+        "files": r.get("files"),
+        "categories": [CATEGORIES.get(x, x) for x in cats if x is not None] or None,
+        "published": (r.get("publishDate") or "")[:10] or None,
+        "protocol": r.get("protocol"),
+    }
+
+
 def register(server: MCPServer, c: ArrClient) -> None:
+    @server.tool(annotations=READ_ONLY, structured_output=False)
+    async def prowlarr_search(
+        query: str,
+        categories: list[int] | None = None,
+        indexer_ids: list[int] | None = None,
+        search_type: str = "search",
+        min_seeders: int = 0,
+        limit: int = 25,
+    ) -> str:
+        """Free-text search across Prowlarr's indexers, for things no arr app
+        tracks (an audiobook, a one-off release).
+
+        `categories`: Prowlarr ids, e.g. 3030 audiobook, 7000 books, 7020 ebook,
+        3000 audio, 2000 movies, 5000 TV (none: all). `indexer_ids` from
+        prowlarr_indexers limits the search. `search_type`: search (default),
+        tvsearch, movie, music or book. Results are sorted by seeders, those
+        under `min_seeders` dropped, `limit` kept. Each has guid and indexer_id
+        for prowlarr_grab, title, size (mb), seeders, file count, categories and
+        publish date. Indexers behind FlareSolverr can make this take a minute.
+        """
+        params: dict = {"query": query, "type": search_type}
+        if categories:
+            params["categories"] = categories
+        if indexer_ids:
+            params["indexerIds"] = indexer_ids
+        try:
+            raw = await c.send("GET", "/search", params=params, timeout=SEARCH_TIMEOUT)
+        except httpx.TimeoutException:
+            raise ToolError(
+                f"Prowlarr search timed out after {SEARCH_TIMEOUT}s; narrow it with indexer_ids"
+            ) from None
+        rel = [_release(r) for r in raw or []]
+        rel = [r for r in rel if (r["seeders"] or 0) >= min_seeders]
+        rel.sort(key=lambda r: r["seeders"] or 0, reverse=True)
+        return _compact(
+            {"total": len(raw or []), "shown": len(rel[:limit]), "results": rel[:limit]}
+        )
+
+    @server.tool(annotations=GRAB, structured_output=False)
+    async def prowlarr_grab(guid: str, indexer_id: int) -> str:
+        """Send one prowlarr_search result to Prowlarr's download client
+        (qBittorrent), by its `guid` and `indexer_id`. Prowlarr finds the
+        release in its search cache, so grab soon after searching; an expired
+        one fails and needs a new search. Check progress with
+        qbittorrent_torrent."""
+        result = await c.send(
+            "POST", "/search", json={"guid": guid, "indexerId": indexer_id}, timeout=SEARCH_TIMEOUT
+        )
+        r = result if isinstance(result, dict) else {}
+        return _compact({"grabbed": True, "title": r.get("title"), "indexer": r.get("indexer")})
+
     @server.tool(annotations=READ_ONLY, structured_output=False)
     async def prowlarr_indexers() -> str:
         """Prowlarr's indexers: id, enabled, tags (e.g. a VPN proxy or
