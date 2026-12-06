@@ -33,6 +33,7 @@ def _services() -> dict:
     from jtec_mcp.opnsense.client import OpnsenseClient
     from jtec_mcp.qbittorrent.client import QbittorrentClient
     from jtec_mcp.slskd.client import SlskdClient
+    from jtec_mcp.tunarr.client import TunarrClient
 
     return {
         "slskd": (SlskdClient, True),
@@ -46,6 +47,7 @@ def _services() -> dict:
         "audiobookshelf": (AudiobookshelfClient, True),
         "music_assistant": (MusicAssistantClient, True),
         "bws": (BwsClient, True),
+        "tunarr": (TunarrClient, False),
         **{app: (ArrClient, True) for app in APPS},
     }
 
@@ -54,7 +56,8 @@ def _register(server: MCPServer, clients: dict) -> None:
     """Add each service's tools. Most take their own client; the Servarr tools
     take every configured app at once, plus qBittorrent to join queues with.
     FileBrowser has its own files_* tools and is also Chaptarr's drop folder;
-    Audiobookshelf imports from slskd through it."""
+    Audiobookshelf imports from slskd through it.
+    Tunarr's guide refresh also drives Jellyfin's Live TV guide."""
     from jtec_mcp.arr.chaptarr_books import register as register_chaptarr_books
     from jtec_mcp.arr.chaptarr_import import register as register_chaptarr_import
     from jtec_mcp.arr.client import APPS
@@ -70,6 +73,7 @@ def _register(server: MCPServer, clients: dict) -> None:
     from jtec_mcp.opnsense.tools import register as register_opnsense
     from jtec_mcp.qbittorrent.tools import register as register_qbittorrent
     from jtec_mcp.slskd.tools import register as register_slskd
+    from jtec_mcp.tunarr.tools import register as register_tunarr
 
     single = {
         "slskd": register_slskd,
@@ -96,6 +100,8 @@ def _register(server: MCPServer, clients: dict) -> None:
         register_audiobookshelf(
             server, clients["audiobookshelf"], clients.get("filebrowser"), clients.get("slskd")
         )
+    if "tunarr" in clients:
+        register_tunarr(server, clients["tunarr"], clients.get("jellyfin"))
 
 
 def build(services: dict[str, config.ServiceConfig] | None = None) -> MCPServer:

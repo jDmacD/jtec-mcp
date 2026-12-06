@@ -64,6 +64,13 @@ url = "https://qbittorrent.example.lan"
 url = "https://jellyfin.example.lan"
 key_field = "apiKey"   # if the secret is JSON; omit for a bare key
 
+[services.tunarr]
+# Tunarr has no API key: keep it on the LAN. tunarr_guide_refresh also uses
+# [services.jellyfin] when it's configured.
+url = "https://tunarr.example.lan"
+timezone = "Europe/London"        # local time for the schedule check (default UTC)
+off_air_title = "Closedown"       # part of the title channels loop while off air
+
 [services.bazarr]
 url = "https://bazarr.example.lan"
 

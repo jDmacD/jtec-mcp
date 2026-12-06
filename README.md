@@ -51,6 +51,8 @@ call, not a dozen requests and a page of JSON.
 | [qBittorrent](https://www.qbittorrent.org) | `qbittorrent_torrent` | Any torrent's state, peers, availability and trackers, with a plain-language diagnosis of why it's stuck. |
 | [Jellyfin](https://jellyfin.org) | `jellyfin_sessions` | What's playing, on which device, and whether it's direct playing or transcoding, and why. |
 | | `jellyfin_playback_check` | Will this film or episode (or a whole season) direct play on the TV? Bitrate, codecs, HDR, audio passthrough and subtitles, with tips such as a better audio track. |
+| [Tunarr](https://tunarr.com) | `tunarr_schedule_check` | Check every channel's schedule over the guide: closing and reopening times, gaps and overlaps, how soon episodes repeat, channels airing the same episode close together, films shown twice within days, and how many channels are on a series. |
+| Tunarr + Jellyfin | `tunarr_guide_refresh` | After a lineup change: regenerate Tunarr's XMLTV, run Jellyfin's guide refresh and check Jellyfin's guide matches Tunarr's for the next day. |
 | [Bazarr](https://www.bazarr.media) | `bazarr_missing` | Films and episodes still missing subtitles, items Bazarr ignores because they have no language profile, and throttled providers. |
 | | `bazarr_subtitle_search`, `bazarr_download_subtitle` | Search the subtitle providers for one film or episode and download a numbered candidate. |
 | [OPNsense](https://opnsense.org) (firewall, DNS, DHCP) | `opnsense_dns_check` | Would Unbound's blocklist block these domains, and which list and policy. |
