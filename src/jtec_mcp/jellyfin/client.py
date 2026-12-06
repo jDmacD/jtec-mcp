@@ -55,3 +55,39 @@ class JellyfinClient:
         if season is not None:
             params["season"] = season
         return (await self._get(f"/Shows/{series_id}/Episodes", **params)).get("Items", [])
+
+    # Live TV and scheduled tasks (used by tunarr_guide_refresh).
+
+    async def livetv_channels(self) -> list[dict]:
+        data = await self._get("/LiveTv/Channels", enableImages="false", enableUserData="false")
+        return data.get("Items", [])
+
+    async def livetv_programs(self, channel_ids: list[str], since: str, until: str) -> list[dict]:
+        """Programmes starting in [since, until) (ISO 8601 UTC), paged."""
+        out, start = [], 0
+        while True:
+            data = await self._get(
+                "/LiveTv/Programs",
+                channelIds=",".join(channel_ids),
+                minStartDate=since,
+                maxStartDate=until,
+                startIndex=start,
+                limit=500,
+                enableImages="false",
+                enableUserData="false",
+                enableTotalRecordCount="true",
+            )
+            items = data.get("Items", [])
+            out += items
+            start += len(items)
+            if not items or start >= data.get("TotalRecordCount", 0):
+                return out
+
+    async def scheduled_tasks(self) -> list[dict]:
+        return await self._get("/ScheduledTasks", isHidden="false")
+
+    async def scheduled_task(self, task_id: str) -> dict:
+        return await self._get(f"/ScheduledTasks/{task_id}")
+
+    async def start_task(self, task_id: str) -> None:
+        check(await self._http.post(f"/ScheduledTasks/Running/{task_id}"), "Jellyfin")
