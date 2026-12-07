@@ -421,6 +421,7 @@ async def test_registration_follows_configured_services(monkeypatch):
     names = {t.name for t in await build(services).list_tools()}
     assert names == arr | {
         "qbittorrent_torrent",
+        "qbittorrent_set_category",
         "jellyfin_sessions",
         "jellyfin_playback_check",
         "bazarr_missing",
