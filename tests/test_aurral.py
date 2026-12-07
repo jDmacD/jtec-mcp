@@ -197,12 +197,11 @@ async def test_errors_carry_aurrals_message():
 
 
 @pytest.mark.anyio
-async def test_search_marks_albums_from_library_lookup():
+async def test_search_adds_library_details_to_owned_albums():
     other = "2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091"
 
     def handler(request):
         if request.url.path == "/api/search/unified":
-            # Aurral's unified search always reports albums as not in the library.
             return httpx.Response(
                 200,
                 json={
@@ -213,7 +212,7 @@ async def test_search_marks_albums_from_library_lookup():
                             "artistName": "E",
                             "id": RG,
                             "primaryType": "Album",
-                            "inLibrary": False,
+                            "inLibrary": True,
                         },
                         {"title": "F", "artistName": "E", "id": other, "inLibrary": False},
                         {"title": "G", "artistName": "E", "id": None, "inLibrary": False},
@@ -221,7 +220,7 @@ async def test_search_marks_albums_from_library_lookup():
                 },
             )
         assert request.url.path == "/api/library/albums/lookup/batch"
-        assert sorted(json.loads(request.content)["mbids"]) == sorted([RG, other])
+        assert json.loads(request.content)["mbids"] == [RG]
         lookup = {
             "inLibrary": True,
             "monitored": False,
@@ -259,10 +258,26 @@ async def test_search_marks_albums_from_library_lookup():
 
 
 @pytest.mark.anyio
+async def test_search_skips_library_lookup_when_nothing_owned():
+    def handler(request):
+        assert request.url.path == "/api/search/unified"
+        return httpx.Response(
+            200, json={"albums": [{"title": "E", "artistName": "E", "id": RG, "inLibrary": False}]}
+        )
+
+    server = MCPServer("t")
+    aurral_tools.register(server, AurralClient(SVC, "k", transport=httpx.MockTransport(handler)))
+    out = await _call(server, "aurral_search", query="e")
+    assert out["albums"][0]["in_library"] is False
+
+
+@pytest.mark.anyio
 async def test_search_surfaces_library_lookup_errors():
     def handler(request):
         if request.url.path == "/api/search/unified":
-            return httpx.Response(200, json={"albums": [{"title": "E", "id": RG}]})
+            return httpx.Response(
+                200, json={"albums": [{"title": "E", "id": RG, "inLibrary": True}]}
+            )
         return httpx.Response(500, json={"error": "boom"})
 
     server = MCPServer("t")
