@@ -73,16 +73,19 @@ def register(server: MCPServer, client: AurralClient) -> None:
     async def aurral_search(query: str, limit: int = 5) -> str:
         """Search Aurral's catalogue (MusicBrainz-backed) for artists and albums.
 
-        Returns MBIDs and whether each is already in the library. Albums are
-        looked up in the library by release group, since Aurral's search never
-        marks an album as owned; an owned album also gets `library_id`,
-        `monitored`, `status` and `tracks` (available/total). Use an album's `release_group` with aurral_album (if in the
-        library) or metadata_album (for editions and track lists, e.g. to give
-        slskd_search_album its `track_titles`).
+        Returns MBIDs and whether each is already in the library. An owned
+        album also gets `library_id`, `monitored`, `status` and `tracks`
+        (available/total). Use an album's `release_group` with aurral_album (if
+        in the library) or metadata_album (for editions and track lists, e.g. to
+        give slskd_search_album its `track_titles`).
         """
         d = await client.search(query, limit)
         albums = d.get("albums") or []
-        owned = await client.lookup_albums(list({a["id"] for a in albums if a.get("id")}))
+        # Search marks owned albums (Aurral >= 3.3.0, lklynet/aurral#2467);
+        # the batch lookup adds their library details.
+        owned = await client.lookup_albums(
+            list({a["id"] for a in albums if a.get("id") and a.get("inLibrary")})
+        )
         return _compact(
             {
                 "artists": [
