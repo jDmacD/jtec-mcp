@@ -32,6 +32,9 @@ class QbittorrentClient:
         r = check(await self._http.get(path, params=params or None), "qBittorrent")
         return r.json() if r.content else None
 
+    async def _post(self, path: str, **data) -> None:
+        check(await self._http.post(path, data=data), "qBittorrent")
+
     async def torrents(self, hashes: list[str] | None = None, filter: str | None = None):
         params = {}
         if hashes:
@@ -46,3 +49,14 @@ class QbittorrentClient:
 
     async def trackers(self, torrent_hash: str) -> list[dict]:
         return await self._get("/torrents/trackers", hash=torrent_hash.lower())
+
+    async def categories(self) -> dict[str, dict]:
+        return await self._get("/torrents/categories") or {}
+
+    async def set_category(self, hashes: list[str], category: str) -> None:
+        await self._post("/torrents/setCategory", hashes="|".join(hashes), category=category)
+
+    async def set_auto_management(self, hashes: list[str], enable: bool) -> None:
+        await self._post(
+            "/torrents/setAutoManagement", hashes="|".join(hashes), enable=str(enable).lower()
+        )
