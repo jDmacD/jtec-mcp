@@ -1,8 +1,10 @@
 """Pure: Tunarr's XMLTV guide -> per-channel programmes -> schedule findings.
 
 A programme with an <episode-num> is a series episode; one without is a film,
-unless its title contains the off-air title (the clip a channel loops while
-closed down). Times are reported in the given local time zone."""
+unless its title contains the off-air title (the clip a channel plays at
+closedown) or is the channel's own name: Tunarr lists a gap (flex) in the
+guide under the channel's name, e.g. "Horror" on "3 Horror", and those are
+gaps, not films. Times are reported in the given local time zone."""
 
 from __future__ import annotations
 
@@ -25,7 +27,7 @@ class Programme:
     stop: dt.datetime
     title: str
     episode: str | None  # on-screen episode number, e.g. "S02E03"
-    kind: str  # "episode", "film" or "off"
+    kind: str  # "episode", "film", "off" (closedown clip) or "gap" (flex)
 
     @property
     def key(self) -> tuple[str, str | None]:
@@ -48,8 +50,11 @@ def parse(xml_text: str, off_air_title: str | None = None) -> list[Programme]:
         eps = p.findall("episode-num")
         onscreen = next((e.text for e in eps if e.get("system") == "onscreen"), None)
         episode = onscreen or (eps[0].text if eps else None)
+        shown = names.get(p.get("channel"), p.get("channel")) or ""
         if off_air_title and off_air_title.lower() in title.lower():
             kind = "off"
+        elif not eps and title == shown.split(" ", 1)[-1]:
+            kind = "gap"
         elif eps:
             kind = "episode"
         else:
@@ -91,7 +96,9 @@ def _nights(progs: list[Programme], tz: ZoneInfo) -> list[str]:
     out = []
     for prev, p in itertools.pairwise(progs):
         if p.kind == "off" and prev.kind != "off":
-            end = next((q for q in progs if q.start >= p.start and q.kind != "off"), None)
+            end = next(
+                (q for q in progs if q.start >= p.start and q.kind in ("episode", "film")), None
+            )
             back = end.start.astimezone(tz).strftime("%H:%M") if end else "?"
             night = (prev.stop.astimezone(tz) - dt.timedelta(hours=6)).strftime("%a %d")
             out.append(f"{night} {prev.stop.astimezone(tz):%H:%M}-{back}")
@@ -133,7 +140,7 @@ def check(
             d = (b.start - a.stop).total_seconds() / 60
             if d < 0:
                 overlaps.append(f"{_fmt(b.start, tz)} {a.title} / {b.title}")
-            elif d > GAP_MIN and a.kind != "off":
+            elif d > GAP_MIN and a.kind not in ("off", "gap"):
                 gaps.append(f"{_fmt(a.stop, tz)} {d:.0f} min after {a.title}")
         ch = {
             "programmes": len(l),
