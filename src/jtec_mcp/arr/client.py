@@ -181,6 +181,24 @@ class ArrClient:
             filterExistingFiles="false",
         )
 
+    async def lookup(self, term: str) -> list[dict]:
+        """Search the app's metadata source (`tvdb:<id>`, `tmdb:<id>` or a title)."""
+        return await self.get(f"/{self.app.library}/lookup", term=term) or []
+
+    async def add(self, body: dict) -> dict:
+        return await self.send("POST", f"/{self.app.library}", json=body)
+
+    async def import_folder_preview(self, folder: str) -> list[dict]:
+        """Manual-import candidates for every file under `folder`. Passing
+        seriesId makes Sonarr return nothing, so callers filter instead."""
+        return await self.get("/manualimport", folder=folder, filterExistingFiles="false")
+
+    async def item_files(self, item_id: int) -> list[dict]:
+        """Files on disk for a series (episode files) or a movie."""
+        if self.name == "sonarr":
+            return await self.get("/episodefile", seriesId=item_id) or []
+        return await self.get("/moviefile", movieId=item_id) or []
+
     async def episodes(self, series_id: int) -> list[dict]:
         return await self.get("/episode", seriesId=series_id)
 

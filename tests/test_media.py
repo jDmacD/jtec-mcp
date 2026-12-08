@@ -405,6 +405,8 @@ async def test_registration_follows_configured_services(monkeypatch):
         "arr_import_blocked",
         "arr_search",
         "arr_set_monitored",
+        "arr_add",
+        "arr_import_folder",
     }
     names = {t.name for t in await build({"radarr": svc("radarr")}).list_tools()}
     assert names == arr
