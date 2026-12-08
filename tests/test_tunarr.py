@@ -102,6 +102,33 @@ def test_check_findings():
     assert r["window"].endswith("(Europe/London)")
 
 
+def test_gap_entries_named_after_the_channel_are_not_films():
+    # Since 2026-12-08 closedown is one Ghost Town entry, then a gap Tunarr
+    # lists under the channel's name until programming resumes.
+    progs = guide.parse(
+        xmltv(
+            [
+                (1, 6, 24.5, "Stargate SG-1", "S01E01"),
+                (1, 24.5, 25.5, "The Specials - Ghost Town (1 hour)", None),
+                (1, 25.5, 30, "Sci-Fi", None),
+                (1, 30, 32, "Inception", None),
+                (1, 32, 48.5, "Stargate SG-1", "S01E02"),
+                (1, 48.5, 49.5, "The Specials - Ghost Town (1 hour)", None),
+                (1, 49.5, 54, "Sci-Fi", None),
+                (1, 54, 56, "Sci-Fi Movie", None),
+            ]
+        ),
+        OFF,
+    )
+    kinds = {p.title: p.kind for p in progs}
+    assert kinds["Sci-Fi"] == "gap" and kinds["Sci-Fi Movie"] == "film"
+    r = guide.check(progs, TZ)
+    ch = r["channels"]["1 Sci-Fi"]
+    assert ch["films"] == 2 and r["film_repeats"]["count"] == 0
+    assert ch["off_air"][0] == "Mon 07 00:30-06:00"
+    assert "gaps" not in ch
+
+
 def test_check_episode_repeat_gap():
     progs = guide.parse(
         xmltv(
