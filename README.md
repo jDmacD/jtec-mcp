@@ -35,6 +35,8 @@ call, not a dozen requests and a page of JSON.
 | | `arr_import_blocked` | Radarr and Whisparr: import downloads stuck at "Manual Import required" or "Unable to parse download" against the film or scene their grab history names; skips anything ambiguous; dry run by default. |
 | | `arr_search` | Search for a series (or one season or episode), film, artist or author. |
 | | `arr_set_monitored` | Monitor or unmonitor items in bulk (Lidarr: their albums too); dry run by default. |
+| | `arr_add` | Add a series (Sonarr) or movie (Radarr) from a `tvdb:`/`tmdb:` lookup; unmonitored with no search by default, for complete packs; dry run lists matches. |
+| | `arr_import_folder` | Manually import a pack or film folder into one series or movie (hardlink copy mode), refusing unmatched files; reports audio languages afterwards; dry run by default. |
 | | `chaptarr_set_book_monitored` | Chaptarr only: monitor or unmonitor single books (ebook or audiobook) by author and title, e.g. once a book reached the library another way; dry run by default. |
 | Chaptarr + [FileBrowser Quantum](https://github.com/gtsteffaniak/filebrowser) | `chaptarr_import_file` | Hand Chaptarr a book file from this host (e.g. one downloaded by hand): uploads it to a FileBrowser drop folder Chaptarr can see, shows the author, book and edition Chaptarr matches, and imports it; dry run by default. |
 | | `prowlarr_indexers`, `prowlarr_test`, `prowlarr_set_indexer` | Which indexers are failing and since when; test them (which also ends a failure backoff); switch one on or off. |

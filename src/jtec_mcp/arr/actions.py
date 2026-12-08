@@ -1,5 +1,5 @@
 """Servarr write tools: remove a queue item, search for an item, change
-monitoring, import blocked downloads. Each changes the app, so each has a
+monitoring, import blocked downloads, add an item, import a folder. Each changes the app, so each has a
 dry run or a narrow scope."""
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import time
 from mcp.server.mcpserver import MCPServer
 from mcp_types import ToolAnnotations
 
-from jtec_mcp.arr import blocked_import
+from jtec_mcp.arr import blocked_import, folder_import
 from jtec_mcp.arr.client import ArrClient
 from jtec_mcp.errors import ToolError
 
@@ -25,6 +25,9 @@ MONITOR = ToolAnnotations(
 )
 IMPORT = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False
+)
+ADD = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True
 )
 EPISODE = re.compile(r"^s(\d+)(?:e(\d+))?$", re.IGNORECASE)
 
@@ -240,4 +243,147 @@ def register(server: MCPServer, clients: dict[str, ArrClient], entry) -> None:
         await c.set_monitored([i["id"] for i in chosen], monitored)
         if albums:
             await c.set_albums_monitored(albums, False)
+        return _compact(out)
+
+    add_apps = {n: c for n, c in queue_apps.items() if n in ("sonarr", "radarr")}
+    if not add_apps:
+        return
+
+    def _cand(c: ArrClient, x: dict) -> dict:
+        ext = "tvdbId" if c.name == "sonarr" else "tmdbId"
+        seasons = [s for s in x.get("seasons") or [] if s.get("seasonNumber", 0) > 0]
+        out = {
+            "title": x.get("title"),
+            "year": x.get("year"),
+            ext: x.get(ext),
+            "network": x.get("network") or x.get("studio"),
+            "in_library": bool(x.get("id")),
+        }
+        if c.name == "sonarr":
+            out["seasons"] = len(seasons)
+        return out
+
+    @server.tool(annotations=ADD, structured_output=False)
+    async def arr_add(
+        app: str,
+        term: str,
+        root_folder: str = "",
+        quality_profile: str = "",
+        monitored: bool = False,
+        search: bool = False,
+        dry_run: bool = True,
+    ) -> str:
+        """Add a series to Sonarr or a movie to Radarr.
+
+        `term` is `tvdb:<id>` (Sonarr), `tmdb:<id>` (Radarr) or a title.
+        Dry run by default: lists up to 5 lookup matches. Adding needs
+        exactly one match, so use the tvdb:/tmdb: form from the dry run.
+        Defaults suit complete packs bought in by hand: unmonitored, no
+        search, no new seasons monitored. `root_folder` must be one of the
+        app's root folders (required when there are several);
+        `quality_profile` is a profile name (default: the profile most of the
+        library uses). Follow with arr_import_folder.
+        """
+        c = get(app, add_apps)
+        found = await c.lookup(term)
+        cands = [_cand(c, x) for x in found[:5]]
+        if dry_run or len(found) != 1:
+            note = None if len(found) == 1 else f"{len(found)} matches; add needs exactly one"
+            return _compact({"dry_run": True, "matches": cands, "note": note})
+        x = found[0]
+        if x.get("id"):
+            raise ToolError(f"{x.get('title')} is already in {c.label} (id {x['id']})")
+        roots = [r["path"] for r in await c.root_folders()]
+        if not root_folder:
+            if len(roots) != 1:
+                raise ToolError(f"give root_folder; {c.label} has {roots}")
+            root_folder = roots[0]
+        elif root_folder not in roots:
+            raise ToolError(f"{root_folder!r} isn't a {c.label} root folder; known: {roots}")
+        profiles = await c.quality_profiles()
+        if quality_profile:
+            ids = [i for i, n in profiles.items() if n.lower() == quality_profile.lower()]
+            if not ids:
+                raise ToolError(
+                    f"no quality profile {quality_profile!r}; known: {sorted(profiles.values())}"
+                )
+            pid = ids[0]
+        else:
+            used = [i.get("qualityProfileId") for i in await c.library()]
+            pid = max(set(used), key=used.count) if used else min(profiles)
+        r = await c.add(folder_import.add_body(c.name, x, root_folder, pid, monitored, search))
+        return _compact(
+            {
+                "added": _cand(c, r) | {"id": r.get("id")},
+                "path": r.get("path"),
+                "quality_profile": profiles.get(pid),
+                "monitored": r.get("monitored"),
+                "search": search,
+            }
+        )
+
+    def _file_summary(c: ArrClient, files: list[dict]) -> list[dict]:
+        groups: dict[tuple, int] = {}
+        for f in files:
+            mi = f.get("mediaInfo") or {}
+            k = (
+                f.get("seasonNumber"),
+                f.get("releaseGroup"),
+                mi.get("audioLanguages"),
+                mi.get("videoCodec"),
+            )
+            groups[k] = groups.get(k, 0) + 1
+        keys = ("season", "release_group", "audio", "video")
+        return [
+            {k: v for k, v in zip(keys, g) if v is not None} | {"files": n}
+            for g, n in sorted(groups.items(), key=lambda kv: tuple(str(x) for x in kv[0]))
+        ]
+
+    @server.tool(annotations=IMPORT, structured_output=False)
+    async def arr_import_folder(
+        app: str,
+        item_id: int,
+        folder: str,
+        override_rejections: bool = False,
+        dry_run: bool = True,
+        wait_s: int = 300,
+    ) -> str:
+        """Manually import a folder (a season pack, a film folder) into one
+        Sonarr series or Radarr movie, as Wanted → Manual Import does.
+
+        `folder` is the path as the app sees it (e.g. a qBittorrent save
+        path); `item_id` from arr_item or arr_add. Dry run by default: every
+        video file with the episodes it matched, quality, languages and any
+        rejection. Imports only when every file matched `item_id` (and an
+        episode, for Sonarr); fix or move stray files first. Rejections such
+        as "Not an upgrade" (a pack replacing mixed releases) block it unless
+        `override_rejections`. Uses copy mode, which hardlinks on the same
+        filesystem, so the torrent keeps seeding. After the import, reports
+        the item's files by season, release group and the audio languages
+        the app read from the files (a check that a pack is really English).
+        """
+        c = get(app, add_apps)
+        preview = await c.import_folder_preview(folder)
+        p = folder_import.plan(c.name, item_id, preview, override_rejections)
+        out = {
+            "folder": folder,
+            "videos": len(p["rows"]),
+            "unmatched": p["unmatched"],
+            "rejected": p["rejected"],
+            "files": p["rows"][:80],
+        }
+        if not p["rows"]:
+            raise ToolError(f"{c.label} sees no video files under {folder!r}")
+        if dry_run or not p["files"]:
+            if not dry_run:
+                out["not_imported"] = (
+                    "unmatched files" if p["unmatched"] else "rejections; pass override_rejections"
+                )
+            return _compact({"dry_run": dry_run, **out})
+        cmd = await c.command("ManualImport", importMode="copy", files=p["files"])
+        done = await _wait_command(c, cmd, wait_s)
+        out = {k: v for k, v in out.items() if k != "files"}
+        out |= {"status": done["status"], "message": done["message"]}
+        if done["status"] == "completed":
+            out["library"] = _file_summary(c, await c.item_files(item_id))
         return _compact(out)
