@@ -1,4 +1,5 @@
-"""qBittorrent MCP tools: inspect a torrent, diagnose a stalled swarm, recategorise."""
+"""qBittorrent MCP tools: inspect a torrent, diagnose a stalled swarm, recategorise,
+force a recheck."""
 
 from __future__ import annotations
 
@@ -33,6 +34,22 @@ async def inspect(client: QbittorrentClient, t: dict) -> dict:
     out["swarm"] = swarm.diagnose(t, await client.peers(h))
     out["swarm"].update(swarm.tracker_summary(await client.trackers(h)))
     return out
+
+
+async def _select(client: QbittorrentClient, query: str, hashes: list[str] | None) -> list[dict]:
+    """Torrents by `hashes`, or by `query` (an info-hash or part of the name)."""
+    q = query.strip()
+    if hashes:
+        found = await client.torrents(hashes=hashes)
+    elif q and _is_hash(q):
+        found = await client.torrents(hashes=[q])
+    elif q:
+        found = [t for t in await client.torrents() if q.lower() in (t.get("name") or "").lower()]
+    else:
+        raise ToolError("give `query` or `hashes`")
+    if not found:
+        raise ToolError(f"no torrent matches {hashes or query!r}")
+    return found
 
 
 def register(server: MCPServer, client: QbittorrentClient) -> None:
@@ -95,19 +112,11 @@ def register(server: MCPServer, client: QbittorrentClient) -> None:
         cats = await client.categories()
         if category not in cats:
             raise ToolError(f"no category {category!r}; existing: {sorted(cats)}")
-        q = query.strip()
-        if hashes:
-            found = await client.torrents(hashes=hashes)
-        elif q:
-            found = await client.torrents(hashes=[q]) if _is_hash(q) else await client.torrents()
-            if not _is_hash(q):
-                found = [t for t in found if q.lower() in (t.get("name") or "").lower()]
-        else:
-            raise ToolError("give `query` or `hashes`")
+        found = await _select(client, query, hashes)
         if from_category:
             found = [t for t in found if t.get("category") == from_category]
         if not found:
-            raise ToolError(f"no torrent matches {hashes or query!r}")
+            raise ToolError(f"no torrent matches {hashes or query!r} in {from_category!r}")
         new_path = (cats[category].get("savePath") or "") if auto_manage else None
         rows = [
             {
@@ -137,3 +146,39 @@ def register(server: MCPServer, client: QbittorrentClient) -> None:
             )
             r.pop("new_save_path")
         return _compact({"category": category, "torrents": rows})
+
+    @server.tool(annotations=WRITE, structured_output=False)
+    async def qbittorrent_recheck(
+        query: str = "", hashes: list[str] | None = None, dry_run: bool = True
+    ) -> str:
+        """Force qBittorrent to re-verify torrents' data against their piece
+        hashes, e.g. after the filesystem reported corrupt blocks (btrfs csum
+        failures) in a downloaded file.
+
+        Pick torrents by `hashes`, or by `query` (an info-hash or part of the
+        name). Pieces that fail (bad data, or a read error from the disk) are
+        marked missing and downloaded again in place, so an arr import that
+        hardlinks the file is repaired too. The whole torrent is re-read, so a
+        large one takes a while (state `checkingUP`/`checkingDL`); follow it
+        with qbittorrent_torrent. Dry run by default: lists what would be
+        rechecked.
+        """
+        found = await _select(client, query, hashes)
+        rows = [
+            {
+                "name": t.get("name"),
+                "hash": t["hash"],
+                "state": t.get("state"),
+                "progress_pct": round((t.get("progress") or 0) * 100, 1),
+                "size_gb": round((t.get("size") or 0) / 1e9, 2),
+            }
+            for t in found
+        ]
+        if dry_run:
+            return _compact({"dry_run": True, "torrents": rows})
+        hs = [t["hash"] for t in found]
+        await client.recheck(hs)
+        after = {t["hash"]: t for t in await client.torrents(hashes=hs)}
+        for r in rows:
+            r["state"] = after.get(r["hash"], {}).get("state")
+        return _compact({"rechecked": len(rows), "torrents": rows})

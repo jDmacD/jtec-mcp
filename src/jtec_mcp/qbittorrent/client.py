@@ -60,3 +60,6 @@ class QbittorrentClient:
         await self._post(
             "/torrents/setAutoManagement", hashes="|".join(hashes), enable=str(enable).lower()
         )
+
+    async def recheck(self, hashes: list[str]) -> None:
+        await self._post("/torrents/recheck", hashes="|".join(hashes))
