@@ -424,6 +424,7 @@ async def test_registration_follows_configured_services(monkeypatch):
     assert names == arr | {
         "qbittorrent_torrent",
         "qbittorrent_set_category",
+        "qbittorrent_recheck",
         "jellyfin_sessions",
         "jellyfin_playback_check",
         "bazarr_missing",

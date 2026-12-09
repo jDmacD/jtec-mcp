@@ -73,6 +73,8 @@ class FakeQbit:
             for h in form["hashes"].split("|"):
                 if p == "/torrents/setCategory":
                     self.torrents[h]["category"] = form["category"]
+                elif p == "/torrents/recheck":
+                    self.torrents[h].update(state="checkingUP", progress=0)
                 elif p == "/torrents/setAutoManagement":
                     self.torrents[h].update(
                         auto_tmm=form["enable"] == "true", save_path="/media/series", state="moving"
@@ -134,3 +136,18 @@ async def test_unknown_category_and_no_match_are_errors():
         await s.call_tool("qbittorrent_set_category", {"category": "series", "query": "other"})
     with pytest.raises(ToolError, match="query"):
         await s.call_tool("qbittorrent_set_category", {"category": "series"})
+
+
+@pytest.mark.anyio
+async def test_recheck_dry_run_then_apply():
+    fake = FakeQbit()
+    s = server(fake)
+    err, out = await call(s, "qbittorrent_recheck", query="S02")
+    assert not err and out["dry_run"] and [t["hash"] for t in out["torrents"]] == [B]
+    assert fake.posts == []
+    err, out = await call(s, "qbittorrent_recheck", query=B, dry_run=False)
+    assert not err and out["rechecked"] == 1
+    assert fake.posts == [("/torrents/recheck", {"hashes": B})]
+    assert out["torrents"][0]["state"] == "checkingUP"
+    with pytest.raises(ToolError, match="query"):
+        await s.call_tool("qbittorrent_recheck", {})
