@@ -189,7 +189,6 @@ def register(server: MCPServer, client: MealieClient) -> None:
         yield_text: str | None = None,
         prep_time: str | None = None,
         cook_time: str | None = None,
-        perform_time: str | None = None,
         total_time: str | None = None,
         name: str | None = None,
         description: str | None = None,
@@ -204,8 +203,9 @@ def register(server: MCPServer, client: MealieClient) -> None:
         (to keep scaling right, name ingredients rather than restating
         amounts). `notes` replaces the notes: `[{title, text}]`.
         `servings` is the number the ingredient amounts are for. Times are
-        free text as Mealie shows them ("30 minutes"); `perform_time` is
-        Mealie's extra time field (ferment, marinate, chill).
+        free text as Mealie shows them ("30 minutes"). Mealie has only prep,
+        cook and total times: put rising, marinating or chilling time in
+        `total_time` and a note.
 
         `dry_run` parses the ingredients and reports what would change and
         which foods or units would be created, without saving or creating
@@ -236,8 +236,7 @@ def register(server: MCPServer, client: MealieClient) -> None:
             "recipeServings": servings,
             "recipeYield": yield_text,
             "prepTime": prep_time,
-            "cookTime": cook_time,
-            "performTime": perform_time,
+            "performTime": cook_time,  # Mealie's "Cook Time"; it has no cookTime
             "totalTime": total_time,
             "name": name,
             "description": description,

@@ -15,6 +15,8 @@ Pitfalls (v3.x):
   before the recipe is saved.
 - `PUT /api/recipes/<slug>` takes the whole recipe. Units and foods inside an
   ingredient need `name` as well as `id`, or it's a 422.
+- There is no `cookTime`: the UI's "Cook Time" is `performTime`, and a
+  `cookTime` key in a PUT is silently dropped.
 - `POST /api/recipes/create/url` behind a proxy can outlive a short route
   timeout (it scrapes the page first): give it a long client timeout.
 """
