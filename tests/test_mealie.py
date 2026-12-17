@@ -215,11 +215,14 @@ async def test_update_replaces_steps_keeping_ids_and_sets_fields():
         recipe="focaccia",
         steps=["Measure the water and sugar.", "Bake."],
         servings=6,
+        cook_time="18 minutes",
         notes=[{"title": "Tip", "text": "Use a 10-inch pan."}],
     )
     steps = fake.puts[-1]["recipeInstructions"]
     assert steps[0]["id"] == "s1" and steps[1]["id"] != "s1"
     assert out["servings"] == 6
+    assert fake.puts[-1]["performTime"] == "18 minutes" and "cookTime" not in fake.puts[-1]
+    assert out["times"] == {"cook": "18 minutes"}
     assert out["notes"] == ["Tip: Use a 10-inch pan."]
     assert "steps_with_amounts" not in out
 

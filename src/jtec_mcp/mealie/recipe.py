@@ -69,8 +69,8 @@ def summary(recipe: dict, base_url: str, group: str = "home") -> dict:
         "servings": recipe.get("recipeServings"),
         "yield": recipe.get("recipeYield") or None,
         "times": {
-            k: recipe.get(k)
-            for k in ("prepTime", "cookTime", "performTime", "totalTime")
+            label: recipe.get(k)
+            for label, k in (("prep", "prepTime"), ("cook", "performTime"), ("total", "totalTime"))
             if recipe.get(k)
         },
         "ingredients": [ingredient_line(i) for i in ings],
