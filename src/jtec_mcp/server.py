@@ -13,7 +13,7 @@ log = logging.getLogger("jtec_mcp")
 
 INSTRUCTIONS = """\
 Workflow-level tools for self-hosted homelab services. Tools are prefixed by
-service (slskd_, arr_, jellyfin_, opnsense_, bws_, ...); only services configured on this host
+service (slskd_, arr_, jellyfin_, opnsense_, bws_, mealie_, ...); only services configured on this host
 are present.
 Results are summarised; ask for detail with the tools' optional arguments.
 """
@@ -28,6 +28,7 @@ def _services() -> dict:
     from jtec_mcp.bws.client import BwsClient
     from jtec_mcp.filebrowser.client import FilebrowserClient
     from jtec_mcp.jellyfin.client import JellyfinClient
+    from jtec_mcp.mealie.client import MealieClient
     from jtec_mcp.metadata.client import MetadataClient
     from jtec_mcp.music_assistant.client import MusicAssistantClient
     from jtec_mcp.opnsense.client import OpnsenseClient
@@ -45,6 +46,7 @@ def _services() -> dict:
         "opnsense": (OpnsenseClient, True),
         "filebrowser": (FilebrowserClient, True),
         "audiobookshelf": (AudiobookshelfClient, True),
+        "mealie": (MealieClient, True),
         "music_assistant": (MusicAssistantClient, True),
         "bws": (BwsClient, True),
         "tunarr": (TunarrClient, False),
@@ -68,6 +70,7 @@ def _register(server: MCPServer, clients: dict) -> None:
     from jtec_mcp.bws.tools import register as register_bws
     from jtec_mcp.filebrowser.tools import register as register_filebrowser
     from jtec_mcp.jellyfin.tools import register as register_jellyfin
+    from jtec_mcp.mealie.tools import register as register_mealie
     from jtec_mcp.metadata.tools import register as register_metadata
     from jtec_mcp.music_assistant.tools import register as register_music_assistant
     from jtec_mcp.opnsense.tools import register as register_opnsense
@@ -86,6 +89,7 @@ def _register(server: MCPServer, clients: dict) -> None:
         "filebrowser": register_filebrowser,
         "music_assistant": register_music_assistant,
         "bws": register_bws,
+        "mealie": register_mealie,
     }
     for name, register in single.items():
         if name in clients:
