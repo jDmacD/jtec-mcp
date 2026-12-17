@@ -30,6 +30,11 @@ url = "https://radarr.example.lan"
 # [services.lidarr], [services.prowlarr], [services.whisparr] and
 # [services.chaptarr] (Readarr-compatible) work the same way.
 
+[services.mealie]
+# Mealie recipes (mealie_* tools). The secret is a bare API token (Profile >
+# API Tokens); recipes land in that user's household.
+url = "https://recipes.example.lan"
+
 [services.audiobookshelf]
 # Audiobookshelf: Audible naming for audiobooks (audiobookshelf_* tools). The
 # secret is a bare API key (Settings > API Keys) for a user that may update
