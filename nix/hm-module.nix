@@ -1,4 +1,6 @@
-# Home Manager module: install jtec-mcp and register it with Claude Code.
+# Home Manager module: install jtec-mcp and register it with home-manager's
+# shared MCP servers (programs.mcp.servers, read by Claude Code, OpenCode,
+# Codex, ... through their enableMcpIntegration) and, directly, with Claude Code.
 #
 #   imports = [ inputs.jtec-mcp.homeManagerModules.default ];
 #   services.jtec-mcp = {
@@ -51,9 +53,27 @@ let
 
   # Home Manager ships mcpServers in a generated plugin named `hm`, and
   # Claude Code namespaces plugin tools as mcp__plugin_<plugin>_<server>__.
-  toolPrefix = "mcp__plugin_hm_${cfg.claudeCode.serverName}__";
+  toolPrefix = "mcp__plugin_hm_${cfg.serverName}__";
+
+  contextNote = ''
+    ## jtec-mcp
+
+    The `${cfg.serverName}` MCP server (tools named
+    `${toolPrefix}<service>_<tool>`) has workflow-level
+    tools for: ${if services == [ ] then "no services yet" else lib.concatStringsSep ", " services}.
+    Prefer these tools to hand-written API calls (curl, `kubectl exec`,
+    port-forwards) for those services. Source and contributor guide:
+    https://github.com/jDmacD/jtec-mcp (see its CLAUDE.md).
+  '';
 in
 {
+  imports = [
+    (lib.mkRenamedOptionModule
+      [ "services" "jtec-mcp" "claudeCode" "serverName" ]
+      [ "services" "jtec-mcp" "serverName" ]
+    )
+  ];
+
   options.services.jtec-mcp = {
     enable = lib.mkEnableOption "jtec-mcp, an MCP server with workflow-level tools for self-hosted services";
 
@@ -109,16 +129,35 @@ in
       description = "Extra (non-secret) environment variables for the server.";
     };
 
+    serverName = lib.mkOption {
+      type = lib.types.str;
+      default = "jtec";
+      description = "MCP server name. Home Manager registers Claude Code's servers through its generated `hm` plugin, so Claude Code names the tools mcp__plugin_hm_<name>__<tool>.";
+    };
+
+    mcp.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Register the server in home-manager's shared programs.mcp.servers,
+        which every client with enableMcpIntegration (Claude Code, OpenCode,
+        Codex, ...) reads.
+      '';
+    };
+
+    contextNote = lib.mkOption {
+      type = lib.types.lines;
+      readOnly = true;
+      default = contextNote;
+      defaultText = lib.literalExpression "a short note naming the server, its tools and services";
+      description = "A short note about the server for an agent's global prompt, for clients other than Claude Code (claudeCode.context adds it there).";
+    };
+
     claudeCode = {
       enable = lib.mkOption {
         type = lib.types.bool;
         default = true;
-        description = "Register the server with Claude Code (programs.claude-code.mcpServers).";
-      };
-      serverName = lib.mkOption {
-        type = lib.types.str;
-        default = "jtec";
-        description = "MCP server name. Home Manager registers servers through its generated `hm` plugin, so Claude Code names the tools mcp__plugin_hm_<name>__<tool>.";
+        description = "Register the server with Claude Code directly (programs.claude-code.mcpServers), whether or not its MCP integration is on.";
       };
       context = lib.mkOption {
         type = lib.types.bool;
@@ -131,21 +170,16 @@ in
   config = lib.mkIf cfg.enable {
     home.packages = [ launcher ];
 
+    programs.mcp = lib.mkIf cfg.mcp.enable {
+      enable = true;
+      servers.${cfg.serverName}.command = lib.getExe launcher;
+    };
+
     programs.claude-code = lib.mkIf cfg.claudeCode.enable {
-      mcpServers.${cfg.claudeCode.serverName} = {
+      mcpServers.${cfg.serverName} = {
         command = lib.getExe launcher;
       };
-      context = lib.mkIf cfg.claudeCode.context ''
-
-        ## jtec-mcp
-
-        The `${cfg.claudeCode.serverName}` MCP server (tools named
-        `${toolPrefix}<service>_<tool>`) has workflow-level
-        tools for: ${if services == [ ] then "no services yet" else lib.concatStringsSep ", " services}.
-        Prefer these tools to hand-written API calls (curl, `kubectl exec`,
-        port-forwards) for those services. Source and contributor guide:
-        https://github.com/jDmacD/jtec-mcp (see its CLAUDE.md).
-      '';
+      context = lib.mkIf cfg.claudeCode.context ("\n" + contextNote);
     };
   };
 }
