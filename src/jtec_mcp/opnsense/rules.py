@@ -8,6 +8,7 @@ Deny config write", which would break the write tools of `opnsense`.
 from __future__ import annotations
 
 import json
+import re
 
 from mcp.server.mcpserver import MCPServer
 from mcp_types import ToolAnnotations
@@ -53,10 +54,17 @@ def nat_rule(row: dict) -> dict:
     }
 
 
+def _content(row: dict) -> list[str]:
+    """What an alias is made of. A download URL can carry a login or a token,
+    so its user info and query are cut."""
+    items = str(row.get("content") or "").splitlines()
+    return [re.sub(r"(://)[^/@]*@|\?.*", r"\1", i) if "://" in i else i for i in items if i]
+
+
 def alias(row: dict, entries: int) -> dict:
     """Named fields only: an alias row can also hold the user name and
     password of its download URL."""
-    content = [c for c in str(row.get("content") or "").replace(",", "\n").splitlines() if c]
+    content = _content(row)
     out = {
         "name": row.get("name"),
         "type": row.get("%type") or row.get("type"),
@@ -94,7 +102,8 @@ def register(server: MCPServer, client: OpnsenseClient) -> None:
         """Firewall aliases: the named address, network and port lists that
         rules refer to.
 
-        `content` is what is configured (for a URL table, its URL), cut to
+        `content` is what is configured (for a URL table, its URL without
+        any login or query), cut to
         `entries` items with `content_total` giving the full count.
         `entries_in_use` is how many addresses the firewall holds now and
         `last_updated` when a downloaded list was last refreshed, so an empty
@@ -106,7 +115,13 @@ def register(server: MCPServer, client: OpnsenseClient) -> None:
         rows = await client.aliases()
         if contains:
             needle = contains.lower()
-            keep = ("name", "description", "content")
-            rows = [r for r in rows if any(needle in str(r.get(k) or "").lower() for k in keep)]
+            rows = [
+                r
+                for r in rows
+                if any(
+                    needle in str(text or "").lower()
+                    for text in (r.get("name"), r.get("description"), *_content(r))
+                )
+            ]
         found = [alias(r, entries) for r in rows]
         return json.dumps({"total": len(found), "aliases": found}, separators=(",", ":"))

@@ -114,6 +114,17 @@ async def test_aliases_never_return_credentials():
     assert (await call(server, "opnsense_aliases", contains="hunter2"))["total"] == 0
 
 
+def test_urls_lose_their_credentials():
+    row = {
+        "content": "https://me:hunter2@example.com/list?token=abc\nhttps://example.com/a@b\n192.0.2.1"
+    }
+    assert rules._content(row) == [
+        "https://example.com/list",
+        "https://example.com/a@b",
+        "192.0.2.1",
+    ]
+
+
 @pytest.mark.anyio
 async def test_aliases_content_is_cut():
     server, _ = make()
