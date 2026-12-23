@@ -112,3 +112,9 @@ class OpnsenseClient:
     async def firewall_log(self, limit: int) -> list[dict]:
         """The latest `limit` filter-log entries across all interfaces, newest first."""
         return await self._get("/diagnostics/firewall/log", limit=limit) or []
+
+    async def nat_rules(self) -> list[dict]:
+        return await self._rows("/firewall/d_nat/search_rule")
+
+    async def aliases(self) -> list[dict]:
+        return await self._rows("/firewall/alias/search_item")

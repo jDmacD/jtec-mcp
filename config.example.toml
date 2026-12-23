@@ -85,6 +85,10 @@ url = "https://bazarr.example.lan"
 # Give the key's user only the privileges the tools need (see README).
 url = "https://opnsense.example.lan"
 
+[services.opnsense_ro]
+# Port forwards and aliases, read-only: a second API user, see README.
+url = "https://opnsense.example.lan"
+
 [services.music_assistant]
 # Music Assistant server (its own port, not Home Assistant's ingress). The
 # secret is a long-lived token: `auth/token/create` as an admin user.
