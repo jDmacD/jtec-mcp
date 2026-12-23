@@ -44,6 +44,7 @@ def _services() -> dict:
         "bazarr": (BazarrClient, True),
         "qbittorrent": (QbittorrentClient, True),
         "opnsense": (OpnsenseClient, True),
+        "opnsense_ro": (OpnsenseClient, True),
         "filebrowser": (FilebrowserClient, True),
         "audiobookshelf": (AudiobookshelfClient, True),
         "mealie": (MealieClient, True),
@@ -73,6 +74,7 @@ def _register(server: MCPServer, clients: dict) -> None:
     from jtec_mcp.mealie.tools import register as register_mealie
     from jtec_mcp.metadata.tools import register as register_metadata
     from jtec_mcp.music_assistant.tools import register as register_music_assistant
+    from jtec_mcp.opnsense.rules import register as register_opnsense_rules
     from jtec_mcp.opnsense.tools import register as register_opnsense
     from jtec_mcp.qbittorrent.tools import register as register_qbittorrent
     from jtec_mcp.slskd.tools import register as register_slskd
@@ -86,6 +88,7 @@ def _register(server: MCPServer, clients: dict) -> None:
         "bazarr": register_bazarr,
         "qbittorrent": register_qbittorrent,
         "opnsense": register_opnsense,
+        "opnsense_ro": register_opnsense_rules,
         "filebrowser": register_filebrowser,
         "music_assistant": register_music_assistant,
         "bws": register_bws,

@@ -64,6 +64,8 @@ call, not a dozen requests and a page of JSON.
 | | `opnsense_client` | Find a device by IP, MAC or hostname: its DHCP lease and vendor, reservation and DNS host overrides. |
 | | `opnsense_firewall_log` | Recent firewall-log entries for a device grouped into flows, telling refused new connections apart from harmless out-of-state packets. |
 | | `opnsense_pin_host` | Give a device a fixed address and `.lan` name (DHCP reservation plus DNS override with PTR); dry run by default. |
+| | `opnsense_nat_rules` | Port forwards: what outside connections can reach, from which sources. Needs `opnsense_ro`. |
+| | `opnsense_aliases` | Firewall aliases with their contents, current size and last refresh. Needs `opnsense_ro`. |
 
 More services are planned; each one only appears if you configure it.
 
@@ -158,6 +160,18 @@ it. OPNsense privileges are per page, so they include writing those pages
 
 Store the downloaded `apikey.txt` content (or `{"key": ..., "secret": ...}`)
 as the `OPNSENSE` secret.
+
+The port-forward and alias tools (`[services.opnsense_ro]`, secret
+`OPNSENSE_RO`) use a second user. The Destination NAT privilege includes
+writing, so give this user the deny privilege as well; OPNsense then refuses
+to save any change it makes. Don't give that to the first user:
+`opnsense_pin_host` would stop working.
+
+| Privilege | Used by |
+| --- | --- |
+| Firewall: NAT: Destination NAT (`page-firewall-nat-portforward-edit`) | port forwards |
+| Firewall: Aliases (`page-firewall-aliases`, read-only) | aliases |
+| System: Deny config write (`user-config-readonly`) | keeps the user read-only |
 
 ## Contributing
 
