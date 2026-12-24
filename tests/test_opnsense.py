@@ -119,6 +119,7 @@ FIREWALL = [
 class FakeOpnsense:
     def __init__(self):
         self.posts: list[tuple[str, dict]] = []
+        self.aliases: list[dict] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         p = request.url.path.removeprefix("/api")
@@ -134,6 +135,10 @@ class FakeOpnsense:
         }
         if p in rows:
             return httpx.Response(200, json={"rows": rows[p], "total": len(rows[p])})
+        if p == "/unbound/settings/search_host_alias":
+            return httpx.Response(200, json={"rows": self.aliases, "total": len(self.aliases)})
+        if p.startswith(("/kea/dhcpv4/del_", "/unbound/settings/del_")):
+            return httpx.Response(200, json={"result": "deleted"})
         if p == "/unbound/diagnostics/test_blocklist":
             if body["domain"].startswith("collector."):
                 return httpx.Response(
@@ -308,6 +313,120 @@ async def test_refused_save_surfaces_validations():
             "opnsense_pin_host",
             {"mac": "aa:bb:cc:dd:ee:ff", "ip": "192.0.2.40", "hostname": "p", "dry_run": False},
         )
+
+
+UNPIN = {"ip": "192.0.2.26", "hostname": "laptop"}
+
+
+def changes(fake) -> list[str]:
+    return [p for p, _ in fake.posts if "/del_" in p or "reconfigure" in p]
+
+
+@pytest.mark.anyio
+async def test_unpin_host_dry_run_changes_nothing():
+    server, fake = make()
+    out = await call(server, "opnsense_unpin_host", **UNPIN)
+    assert out["dry_run"] and out["blockers"] == [] and out["active_leases"] == []
+    assert out["reservation"]["mac"] == "02:00:00:00:00:26"
+    assert out["host_overrides"][0]["uuid"] == "h1"
+    assert changes(fake) == []
+
+
+@pytest.mark.anyio
+async def test_unpin_host_refuses_mismatched_name():
+    server, fake = make()
+    with pytest.raises(ToolError, match="no reservation or host override"):
+        await server.call_tool(
+            "opnsense_unpin_host", {"ip": "192.0.2.26", "hostname": "printer", "dry_run": False}
+        )
+    assert changes(fake) == []
+
+
+@pytest.mark.anyio
+async def test_unpin_host_active_lease_needs_force():
+    class Active(FakeOpnsense):
+        def __call__(self, request):
+            if request.url.path.endswith("/kea/leases4/search"):
+                lease = {"address": "192.0.2.99", "hwaddr": "02:00:00:00:00:26", "state": "0"}
+                return httpx.Response(200, json={"rows": [lease]})
+            return super().__call__(request)
+
+    server, fake = make(Active())
+    with pytest.raises(ToolError, match="active lease"):
+        await server.call_tool("opnsense_unpin_host", {**UNPIN, "dry_run": False})
+    assert changes(fake) == []
+    out = await call(server, "opnsense_unpin_host", **UNPIN, dry_run=False, force=True)
+    assert len(out["removed"]) == 2
+
+
+@pytest.mark.anyio
+async def test_unpin_host_refuses_aliases_even_with_force():
+    fake = FakeOpnsense()
+    fake.aliases = [{"uuid": "a1", "hostname": "nas", "domain": "lan"}]
+    server, _ = make(fake)
+    with pytest.raises(ToolError, match="aliases"):
+        await server.call_tool("opnsense_unpin_host", {**UNPIN, "dry_run": False, "force": True})
+    assert changes(fake) == []
+
+
+@pytest.mark.anyio
+async def test_unpin_host_deletes_both_and_reconfigures():
+    server, fake = make()
+    out = await call(server, "opnsense_unpin_host", **UNPIN, dry_run=False)
+    assert out["kea"] == "ok" and out["unbound"] == "ok"
+    assert changes(fake) == [
+        "/kea/dhcpv4/del_reservation/r1",
+        "/kea/service/reconfigure",
+        "/unbound/settings/del_host_override/h1",
+        "/unbound/service/reconfigure",
+    ]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("missing", "expected"),
+    [
+        (
+            "search_reservation",
+            ["/unbound/settings/del_host_override/h1", "/unbound/service/reconfigure"],
+        ),
+        (
+            "search_host_override",
+            ["/kea/dhcpv4/del_reservation/r1", "/kea/service/reconfigure"],
+        ),
+    ],
+)
+async def test_unpin_host_only_one_present(missing, expected):
+    class OneMissing(FakeOpnsense):
+        def __call__(self, request):
+            if request.url.path.endswith(missing):
+                return httpx.Response(200, json={"rows": []})
+            return super().__call__(request)
+
+    server, fake = make(OneMissing())
+    await call(server, "opnsense_unpin_host", **UNPIN, dry_run=False)
+    assert changes(fake) == expected
+
+
+@pytest.mark.anyio
+async def test_unpin_host_reports_half_way_failure():
+    class Half(FakeOpnsense):
+        def __call__(self, request):
+            if "del_host_override" in request.url.path:
+                return httpx.Response(200, json={"result": "not found"})
+            return super().__call__(request)
+
+    server, fake = make(Half())
+    with pytest.raises(ToolError, match="Already removed: reservation r1"):
+        await server.call_tool("opnsense_unpin_host", {**UNPIN, "dry_run": False})
+    assert "/unbound/service/reconfigure" not in changes(fake)
+
+
+def test_unpin_matches_needs_ip_and_name():
+    found = summary.unpin_matches("192.0.2.26", "printer", "printer.lan", RESERVATIONS, OVERRIDES)
+    assert found["reservations"] == [] and found["overrides"] == []
+    assert found["other_reservations"] == RESERVATIONS
+    assert found["other_overrides"] == OVERRIDES
 
 
 @pytest.mark.anyio

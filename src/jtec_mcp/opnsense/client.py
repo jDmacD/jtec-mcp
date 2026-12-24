@@ -89,6 +89,14 @@ class OpnsenseClient:
     async def add_host_override(self, host: dict) -> dict:
         return await self._post("/unbound/settings/add_host_override", {"host": host}) or {}
 
+    async def del_host_override(self, uuid: str) -> dict:
+        """OPNsense also deletes the override's aliases."""
+        return await self._post(f"/unbound/settings/del_host_override/{uuid}") or {}
+
+    async def host_aliases(self, host_uuid: str) -> list[dict]:
+        r = await self._get("/unbound/settings/search_host_alias", host=host_uuid)
+        return (r or {}).get("rows", [])
+
     async def reconfigure_unbound(self) -> dict:
         return await self._post("/unbound/service/reconfigure") or {}
 
@@ -104,6 +112,9 @@ class OpnsenseClient:
 
     async def add_reservation(self, reservation: dict) -> dict:
         return await self._post("/kea/dhcpv4/add_reservation", {"reservation": reservation}) or {}
+
+    async def del_reservation(self, uuid: str) -> dict:
+        return await self._post(f"/kea/dhcpv4/del_reservation/{uuid}") or {}
 
     async def reconfigure_kea(self) -> dict:
         return await self._post("/kea/service/reconfigure") or {}
