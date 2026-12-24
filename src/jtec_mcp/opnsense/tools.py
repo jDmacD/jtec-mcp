@@ -7,6 +7,7 @@ import asyncio
 import json
 import time
 
+import httpx
 from mcp.server.mcpserver import MCPServer
 from mcp_types import ToolAnnotations
 
@@ -18,6 +19,7 @@ READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 PIN = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False
 )
+UNPIN = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 
 
 def _compact(obj) -> str:
@@ -28,6 +30,11 @@ def _saved(result: dict, what: str) -> str:
     if result.get("result") != "saved":
         raise ToolError(f"OPNsense refused the {what}: {result.get('validations') or result}")
     return result.get("uuid")
+
+
+def _deleted(result: dict, what: str) -> None:
+    if result.get("result") != "deleted":
+        raise ToolError(f"OPNsense did not delete the {what}: {result}")
 
 
 def register(server: MCPServer, client: OpnsenseClient) -> None:
@@ -237,3 +244,129 @@ def register(server: MCPServer, client: OpnsenseClient) -> None:
                 "unbound": unbound.get("status"),
             }
         )
+
+    @server.tool(annotations=UNPIN, structured_output=False)
+    async def opnsense_unpin_host(
+        ip: str,
+        hostname: str,
+        domain: str = "lan",
+        dry_run: bool = True,
+        force: bool = False,
+    ) -> str:
+        """Unpin a retired device, the reverse of opnsense_pin_host: delete its
+        Kea reservation and Unbound host override(s), then apply each service
+        that changed.
+
+        An entry is deleted only if both `ip` and the name match (`hostname`
+        for the reservation, `hostname.domain` for an override). Other entries
+        on the IP are listed and left alone.
+
+        Dry run by default: shows what would be deleted (keep it: it has what
+        opnsense_pin_host needs to recreate the pin), any active lease and any
+        `blockers`. With `dry_run=false` it refuses an active lease unless
+        `force=true`. It always refuses an override that has aliases, because
+        OPNsense deletes them with it: move or remove them first.
+        """
+        if not summary.is_ip(ip):
+            raise ToolError(f"{ip!r} is not an IP address")
+        fqdn = f"{hostname}.{domain}"
+        leases, reservations, overrides = await asyncio.gather(
+            client.leases(), client.reservations(), client.host_overrides()
+        )
+        found = summary.unpin_matches(ip, hostname, fqdn, reservations, overrides)
+        res, hosts = found["reservations"], found["overrides"]
+        others = {
+            "other_reservations": [
+                {"uuid": r.get("uuid"), "hostname": r.get("hostname"), "mac": r.get("hw_address")}
+                for r in found["other_reservations"]
+            ],
+            "other_overrides": [
+                {"uuid": o.get("uuid"), "name": f"{o.get('hostname')}.{o.get('domain')}"}
+                for o in found["other_overrides"]
+            ],
+        }
+        if len(res) > 1:
+            uuids = [r.get("uuid") for r in res]
+            raise ToolError(
+                f"{len(res)} reservations match {ip} and {hostname!r} ({uuids}); "
+                "remove the duplicate in OPNsense first"
+            )
+        if not res and not hosts:
+            raise ToolError(
+                f"no reservation or host override matches both {ip} and {fqdn}; "
+                f"also on {ip}: {others}"
+            )
+
+        aliases = []
+        for rows in await asyncio.gather(*(client.host_aliases(o["uuid"]) for o in hosts)):
+            aliases += [
+                {"uuid": a.get("uuid"), "hostname": a.get("hostname"), "domain": a.get("domain")}
+                for a in rows
+            ]
+        active = summary.active_leases(ip, res[0].get("hw_address") if res else None, leases)
+        blockers = []
+        if active and not force:
+            blockers.append("the device has an active lease (force=true to unpin anyway)")
+        if aliases:
+            blockers.append("the override has aliases, which OPNsense would delete with it")
+        plan = {
+            "reservation": {
+                "uuid": res[0].get("uuid"),
+                "mac": res[0].get("hw_address"),
+                "ip": ip,
+                "hostname": res[0].get("hostname"),
+                "description": res[0].get("description") or "",
+            }
+            if res
+            else None,
+            "host_overrides": [
+                {
+                    "uuid": o.get("uuid"),
+                    "hostname": o.get("hostname"),
+                    "domain": o.get("domain"),
+                    "rr": o.get("rr"),
+                    "server": o.get("server"),
+                    "enabled": o.get("enabled"),
+                    "description": o.get("description") or "",
+                }
+                for o in hosts
+            ],
+            "active_leases": active,
+            "aliases": aliases,
+            **others,
+            "blockers": blockers,
+        }
+        if dry_run:
+            return _compact({"dry_run": True, **plan})
+        if blockers:
+            raise ToolError(f"not unpinning {fqdn}: {'; '.join(blockers)}. Nothing was changed.")
+
+        removed: list[str] = []
+        changed: set[str] = set()
+        status: dict[str, str | None] = {}
+        step = ""
+        try:
+            if res:
+                step = f"deleting reservation {res[0]['uuid']}"
+                _deleted(await client.del_reservation(res[0]["uuid"]), "reservation")
+                removed.append(f"reservation {res[0]['uuid']}")
+                changed.add("kea")
+                step = "reconfiguring Kea"
+                status["kea"] = (await client.reconfigure_kea()).get("status")
+            for o in hosts:
+                step = f"deleting host override {o['uuid']}"
+                _deleted(await client.del_host_override(o["uuid"]), "host override")
+                removed.append(f"host override {o['uuid']}")
+                changed.add("unbound")
+            if hosts:
+                step = "reconfiguring Unbound"
+                status["unbound"] = (await client.reconfigure_unbound()).get("status")
+        except (ToolError, httpx.HTTPError) as e:
+            pending = sorted(changed - status.keys())
+            raise ToolError(
+                f"unpin of {fqdn} stopped while {step}: {e}. "
+                f"Already removed: {', '.join(removed) or 'nothing confirmed'}. "
+                f"Removed but not applied (reconfigure in OPNsense): "
+                f"{', '.join(pending) or 'none'}."
+            ) from e
+        return _compact({"dry_run": False, **plan, "removed": removed, **status})

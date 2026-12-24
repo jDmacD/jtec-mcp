@@ -226,3 +226,40 @@ def pin_conflicts(
         if name.lower() == fqdn.lower() and o.get("rr") in ("A", None):
             out.append(f"host override {o.get('uuid')} already maps {fqdn} to {o.get('server')}")
     return out
+
+
+def unpin_matches(
+    ip: str, hostname: str, fqdn: str, reservations: list[dict], overrides: list[dict]
+) -> dict:
+    """Split reservations and host overrides at `ip` into those that also
+    carry the name (to delete) and the rest (to report only)."""
+    out = {"reservations": [], "overrides": [], "other_reservations": [], "other_overrides": []}
+    for r in reservations:
+        if r.get("ip_address") != ip:
+            continue
+        same = (r.get("hostname") or "").lower() == hostname.lower()
+        out["reservations" if same else "other_reservations"].append(r)
+    for o in overrides:
+        if o.get("server") != ip:
+            continue
+        name = ".".join(p for p in (o.get("hostname"), o.get("domain")) if p)
+        same = name.lower() == fqdn.lower()
+        out["overrides" if same else "other_overrides"].append(o)
+    return out
+
+
+def active_leases(ip: str, mac: str | None, leases: list[dict]) -> list[dict]:
+    """Active leases on `ip`, or held by `mac` on any address."""
+    return [
+        {
+            "ip": lease.get("address"),
+            "mac": lease.get("hwaddr"),
+            "hostname": lease.get("hostname") or None,
+        }
+        for lease in leases
+        if lease.get("state") in (0, "0")
+        and (
+            lease.get("address") == ip
+            or (mac and lease.get("hwaddr") and norm_mac(lease["hwaddr"]) == norm_mac(mac))
+        )
+    ]

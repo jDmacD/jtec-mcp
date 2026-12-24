@@ -64,6 +64,7 @@ call, not a dozen requests and a page of JSON.
 | | `opnsense_client` | Find a device by IP, MAC or hostname: its DHCP lease and vendor, reservation and DNS host overrides. |
 | | `opnsense_firewall_log` | Recent firewall-log entries for a device grouped into flows, telling refused new connections apart from harmless out-of-state packets. |
 | | `opnsense_pin_host` | Give a device a fixed address and `.lan` name (DHCP reservation plus DNS override with PTR); dry run by default. |
+| | `opnsense_unpin_host` | Remove a retired device's reservation and host override(s), matched on both IP and name; refuses an active lease unless forced, and any override with aliases; dry run by default. |
 | | `opnsense_nat_rules` | Port forwards: what outside connections can reach, from which sources. Needs `opnsense_ro`. |
 | | `opnsense_aliases` | Firewall aliases with their contents, current size and last refresh. Needs `opnsense_ro`. |
 
