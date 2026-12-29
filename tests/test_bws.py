@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 
 import pytest
 
@@ -42,8 +43,8 @@ class FakeBws:
         if args[:2] == ["secret", "list"]:
             return json.dumps(self.secrets)
         if args[:2] == ["secret", "create"]:
-            key, value, project = args[2:5]
-            note = args[args.index("--note") + 1] if "--note" in args else ""
+            key, value, project = args[-3:]
+            note = next((a[len("--note=") :] for a in args if a.startswith("--note=")), "")
             s = {
                 "id": "22222222-0000-4000-8000-000000000002",
                 "projectId": project,
@@ -121,8 +122,8 @@ async def test_create_generated_is_value_blind():
         _server(fake), "bws_create_generated_secret", key="new-app", length=24, note="for new-app"
     )
     create = next(c for c in fake.calls if c[1] == "create")
-    value = create[3]
-    assert len(value) == 24 and create[4] == PROJECT
+    value = create[-2]
+    assert len(value) == 24 and create[-1] == PROJECT
     assert value not in json.dumps(out)
     assert out["created"]["key"] == "new-app" and out["created"]["id"]
 
@@ -147,8 +148,121 @@ async def test_create_from_file(tmp_path):
         path=str(f),
     )
     create = next(c for c in fake.calls if c[1] == "create")
-    assert create[3] == SECRET_VALUE
+    assert create[-2] == SECRET_VALUE
     assert SECRET_VALUE not in json.dumps(out) and out["bytes"] == len(SECRET_VALUE)
+
+
+# A stand-in `bws` executable: it parses `secret create` the way clap does (a
+# leading `-` is an option unless it follows `--`), and quotes its arguments on
+# stderr and stdout when it fails.
+FAKE_CLI = """
+import json, os, sys
+
+args = sys.argv[1:]
+
+
+def fail(code):
+    print("error: unexpected argument in " + " ".join(args), file=sys.stderr)
+    print(" ".join(args))
+    sys.exit(code)
+
+
+if os.path.exists(__file__ + ".fail"):
+    fail(1)
+if "list" in args:
+    print("[]")
+    sys.exit(0)
+rest = args[args.index("create") + 1 :]
+cut = rest.index("--") if "--" in rest else len(rest)
+if any(a.startswith("-") and not a.startswith("--note=") for a in rest[:cut]):
+    fail(2)
+positional = [a for a in rest[:cut] if not a.startswith("--note=")] + rest[cut + 1 :]
+if len(positional) != 3:
+    fail(2)
+key, value, project = positional
+with open(__file__ + ".value", "w", newline="") as f:
+    f.write(value)
+print(json.dumps({"id": "new", "key": key, "value": value, "projectId": project}))
+"""
+
+# Made-up text shaped like a PEM key: starts with `-` and spans several lines.
+MULTILINE = "\n".join(
+    [
+        "-----BEGIN FAKE KEY-----",
+        "bm90LWEtcmVhbC1rZXk=",
+        "c2Vjb25kLWxpbmU=",
+        "-----END FAKE KEY-----",
+    ]
+)
+
+
+@pytest.fixture
+def fake_cli(tmp_path, monkeypatch):
+    exe = tmp_path / "bin" / "bws"
+    exe.parent.mkdir()
+    exe.write_text(f"#!{sys.executable}\n{FAKE_CLI}")
+    exe.chmod(0o755)
+    monkeypatch.setenv("PATH", str(exe.parent))
+    return exe
+
+
+async def _create_from_file(tmp_path, value, **args):
+    f = tmp_path / "value"
+    f.write_text(value)
+    server = _server(None, input_dirs=[str(tmp_path)])
+    return await _call(server, "bws_create_secret_from_file", key="k", path=str(f), **args)
+
+
+def _assert_no_leak(text, value):
+    for part in [value, *value.splitlines(), repr(value)[1:-1]]:
+        assert part not in text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("value", ["-starts-with-a-dash", "--note", MULTILINE])
+async def test_create_passes_awkward_values(tmp_path, fake_cli, value):
+    out = await _create_from_file(tmp_path, value, note="-dash note")
+    assert fake_cli.with_name("bws.value").read_text() == value
+    assert value not in json.dumps(out)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("value", ["-starts-with-a-dash", MULTILINE])
+async def test_create_failure_never_quotes_value(fake_cli, value):
+    client = BwsClient(_svc(), "token")
+    fake_cli.with_name("bws.fail").touch()
+    with pytest.raises(ToolError) as e:
+        await client.create("k", value, None)
+    assert "exit code 1" in str(e.value)
+    _assert_no_leak(str(e.value), value)
+
+
+@pytest.mark.anyio
+async def test_list_failure_withholds_output(fake_cli):
+    fake_cli.with_name("bws.fail").touch()
+    with pytest.raises(Exception) as e:
+        await _call(_server(None), "bws_secrets")
+    assert "exit code 1" in str(e.value)
+    assert "--server-url" not in str(e.value)
+
+
+@pytest.mark.anyio
+async def test_non_json_output_is_not_quoted():
+    async def runner(args):
+        return f"oops {SECRET_VALUE}"
+
+    with pytest.raises(ToolError) as e:
+        await BwsClient(_svc(), "token", runner=runner).list_secrets()
+    _assert_no_leak(str(e.value), SECRET_VALUE)
+    assert e.value.__suppress_context__
+
+
+def test_read_input_binary_file_is_not_quoted(tmp_path):
+    f = tmp_path / "bin"
+    f.write_bytes(b"\xfe\xffsecret")
+    with pytest.raises(ToolError, match="not UTF-8") as e:
+        read_input(str(f), [os.path.realpath(tmp_path)])
+    assert "0xfe" not in str(e.value)
 
 
 @pytest.mark.anyio
