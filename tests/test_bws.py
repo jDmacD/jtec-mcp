@@ -186,13 +186,8 @@ print(json.dumps({"id": "new", "key": key, "value": value, "projectId": project}
 """
 
 # Made-up text shaped like a PEM key: starts with `-` and spans several lines.
-MULTILINE = "\n".join(
-    [
-        "-----BEGIN FAKE KEY-----",
-        "bm90LWEtcmVhbC1rZXk=",
-        "c2Vjb25kLWxpbmU=",
-        "-----END FAKE KEY-----",
-    ]
+MULTILINE = (
+    "-----BEGIN FAKE KEY-----\nbm90LWEtcmVhbC1rZXk=\nc2Vjb25kLWxpbmU=\n-----END FAKE KEY-----"
 )
 
 
