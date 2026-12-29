@@ -6,9 +6,14 @@ wheel under the Bitwarden SDK licence). This wraps `bws`, which the flake
 already ships for secretspec.
 
 Secret values never leave this module: listings drop them, and created
-secrets are reported by id. The access token goes to `bws` in its
-environment. `bws secret create` takes the value as an argument, so it is
-briefly visible in the local process list; acceptable on a single-user host.
+secrets are reported by id. Nothing `bws` prints on failure is passed on:
+its errors can quote arguments, and so the value. The access token goes to
+`bws` in its environment.
+
+`bws secret create` (2.1.0) takes the value only as a positional argument,
+with no stdin or file form, so it is visible in the local process list (e.g.
+`ps`, `/proc/<pid>/cmdline`) while the command runs; acceptable on a
+single-user host.
 """
 
 from __future__ import annotations
@@ -48,31 +53,44 @@ class BwsClient:
             "HOME": os.environ.get("HOME", ""),
             "BWS_ACCESS_TOKEN": self._token,
         }
+        # The global options go first: `args` may end in `--` and positionals.
         proc = await asyncio.create_subprocess_exec(
             bws,
-            *args,
             "--server-url",
             self._server_url,
             "--output",
             "json",
             "--color",
             "no",
+            *args,
             env=env,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
         )
-        out, err = await proc.communicate()
+        out, _ = await proc.communicate()
         if proc.returncode != 0:
-            # bws errors don't echo secret values; keep the first lines only
-            msg = err.decode(errors="replace").strip().splitlines()[:3]
-            raise ToolError(f"bws {args[0]} {args[1]} failed: {' '.join(msg)}")
-        return out.decode()
+            raise ToolError(
+                f"bws {args[0]} {args[1]} failed with exit code {proc.returncode}. "
+                "Its error output is withheld because it can quote secret values; "
+                "check the access token, server URL and project_id."
+            )
+        return out.decode(errors="replace")
+
+    async def _json(self, args: list[str]):
+        out = await self._run(args)
+        try:
+            return json.loads(out)
+        except ValueError:
+            # `from None`: the decode error carries the whole output, values included.
+            raise ToolError(f"bws {args[0]} {args[1]} returned output that isn't JSON") from None
 
     async def list_secrets(self) -> list[dict]:
-        return [_blind(s) for s in json.loads(await self._run(["secret", "list", self.project_id]))]
+        return [_blind(s) for s in await self._json(["secret", "list", self.project_id])]
 
     async def create(self, key: str, value: str, note: str | None) -> dict:
-        args = ["secret", "create", key, value, self.project_id]
+        args = ["secret", "create"]
         if note:
-            args += ["--note", note]
-        return _blind(json.loads(await self._run(args)))
+            args.append(f"--note={note}")
+        # After `--`, a value such as a PEM key isn't parsed as an option.
+        args += ["--", key, value, self.project_id]
+        return _blind(await self._json(args))

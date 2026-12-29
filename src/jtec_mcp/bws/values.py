@@ -43,8 +43,12 @@ def read_input(path: str, allowed_dirs: list[str], keep_trailing_newline: bool =
         raise ToolError(f"{path} is not a regular file")
     if st.st_size > MAX_FILE_BYTES:
         raise ToolError(f"{path} is larger than {MAX_FILE_BYTES} bytes")
-    with open(real, encoding="utf-8") as f:
-        value = f.read()
+    try:
+        with open(real, encoding="utf-8") as f:
+            value = f.read()
+    except UnicodeDecodeError:
+        # The decode error quotes a byte of the file.
+        raise ToolError(f"{path} is not UTF-8 text") from None
     if not keep_trailing_newline and value.endswith("\n"):
         value = value[:-1]
         value = value.removesuffix("\r")
